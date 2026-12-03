@@ -8,7 +8,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { todayKey } from '../../shared/dates'
 import type { ChatEvent, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
-import { AiError, aiConfigured, providerFor } from '../ai'
+import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { explain, interpret, strategize } from '../agents/orchestrator'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
 import type { AppContext } from '../env'
@@ -71,6 +71,21 @@ chat.post('/', async (c) => {
   }
   if (input.threadId !== undefined && typeof input.threadId !== 'string') return c.json({ error: 'thread', message: 'Invalid conversation.' }, 400)
 
+  // Strip raw data URLs out of the text the agents see; describe any shared
+  // image with a vision model so the agents can act on its contents.
+  const textOnly = storedContent
+    .replace(/!\[([^\]]*)\]\(data:[^)]+\)/g, '[$1 (image)]')
+    .replace(/\[video: ([^\]]*)\]\(data:[^)]+\)/g, '[$1 (video)]')
+  const imageUrls = [...storedContent.matchAll(/!\[[^\]]*\]\((data:image\/[^)]+)\)/g)].map((m) => m[1])
+  const descriptions: string[] = []
+  for (const url of imageUrls) {
+    const desc = await describeImage(c.env, url, 'The person shared this image. Describe it and extract any goals, tasks, deadlines, or plans visible.')
+    if (desc) descriptions.push(desc)
+  }
+  const enriched = descriptions.length
+    ? `${textOnly}\n\n[Image analysis]\n${descriptions.map((d, i) => `Image ${i + 1}: ${d}`).join('\n')}`
+    : textOnly
+
   const used = await turnsToday(db, owner)
   if (used >= DAILY_MESSAGE_LIMIT) {
     return c.json({ error: 'limit', message: `You have reached today's limit of ${DAILY_MESSAGE_LIMIT} turns.`, resetsAt: dayRange().end }, 429)
@@ -97,7 +112,7 @@ chat.post('/', async (c) => {
     : []
 
   if (!threadRow) {
-    threadRow = { id: id(), owner_sub: owner, title: checkin ? CHECKINS[checkin]!.title : titleFrom(storedContent), created_at: t, updated_at: t }
+    threadRow = { id: id(), owner_sub: owner, title: checkin ? CHECKINS[checkin]!.title : titleFrom(textOnly), created_at: t, updated_at: t }
     await db
       .prepare(`INSERT INTO threads (id, owner_sub, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
       .bind(threadRow.id, owner, threadRow.title, t, t)
@@ -113,7 +128,7 @@ chat.post('/', async (c) => {
 
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
-    : storedContent
+    : enriched
   const usage = { used: used + 1, limit: DAILY_MESSAGE_LIMIT, resetsAt: dayRange().end }
   inflight.set(owner, Date.now())
 
@@ -208,7 +223,7 @@ chat.post('/', async (c) => {
         // stop asking for the rest of the day.
         await db
           .prepare(`INSERT OR REPLACE INTO checkins (id, owner_sub, kind, day, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
-          .bind(id(), owner, checkin, todayKey(), storedContent.slice(0, 600), now())
+          .bind(id(), owner, checkin, todayKey(), textOnly.slice(0, 600), now())
           .run()
       }
 

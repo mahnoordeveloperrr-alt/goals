@@ -7,7 +7,8 @@
 import { MAX_OUTPUT_TOKENS, PROVIDERS, isProviderModel, type ModelId, type ProviderId } from '../shared/config'
 import type { Env } from './env'
 
-export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type ChatContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string | ChatContentPart[] }
 /** gpt-oss thinks before answering; how much is a per-call budget decision. */
 export type Effort = 'low' | 'medium' | 'high'
 
@@ -225,6 +226,26 @@ export async function generateText(
   let text = ''
   for await (const piece of complete(env, input)) text += piece
   return text
+}
+
+/** Describe an image (or video frame) for the agents, using a vision-capable model when available. Returns '' if no vision model is usable. */
+export async function describeImage(env: Env, dataUrl: string, hint?: string): Promise<string> {
+  const provider = providerFor(env)
+  const model = 'meta-llama/llama-4-scout-17b-16e-instruct'
+  if (provider !== 'groq' || !isProviderModel(provider, model)) return ''
+  try {
+    const text = await generateText(env, {
+      model,
+      messages: [
+        { role: 'system', content: 'You describe images for a goal-planning assistant. Extract any goals, tasks, deadlines, numbers, or plans visible. Reply in the same language as any text in the image. Be concise.' },
+        { role: 'user', content: [{ type: 'text', text: hint ?? 'Describe this image and any goals, tasks, or deadlines visible.' }, { type: 'image_url', image_url: { url: dataUrl } }] },
+      ],
+      maxTokens: 600,
+    })
+    return text.trim()
+  } catch {
+    return ''
+  }
 }
 
 /** Reads an OpenAI-style SSE body, yielding each delta's text. */

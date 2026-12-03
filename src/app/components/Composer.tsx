@@ -64,6 +64,55 @@ function compressImage(file: File): Promise<string> {
   })
 }
 
+function videoFrame(dataUrl: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const video = document.createElement('video')
+    video.muted = true
+    video.preload = 'metadata'
+    video.src = dataUrl
+    const cleanup = () => {
+      video.removeAttribute('src')
+      video.load()
+    }
+    video.onloadedmetadata = () => {
+      const seek = Math.min(1, Math.max(0, (video.duration || 1) * 0.1))
+      video.currentTime = seek
+    }
+    video.onseeked = () => {
+      try {
+        const max = 768
+        let w = video.videoWidth || 640
+        let h = video.videoHeight || 360
+        if (w > max || h > max) {
+          const scale = max / Math.max(w, h)
+          w = Math.round(w * scale)
+          h = Math.round(h * scale)
+        }
+        const canvas = document.createElement('canvas')
+        canvas.width = w
+        canvas.height = h
+        const ctx = canvas.getContext('2d')
+        if (!ctx) {
+          cleanup()
+          resolve(null)
+          return
+        }
+        ctx.drawImage(video, 0, 0, w, h)
+        const url = canvas.toDataURL('image/jpeg', 0.78)
+        cleanup()
+        resolve(url)
+      } catch {
+        cleanup()
+        resolve(null)
+      }
+    }
+    video.onerror = () => {
+      cleanup()
+      resolve(null)
+    }
+  })
+}
+
 export function Composer({
   value,
   onChange,
@@ -179,8 +228,17 @@ export function Composer({
           }
         } else {
           dataUrl = await fileToDataUrl(file)
+          next.push({ name: file.name, dataUrl, kind: 'video' })
+          // Extract a poster frame so the vision model can read the video.
+          try {
+            const frame = await videoFrame(dataUrl)
+            if (frame) next.push({ name: `${file.name} (frame)`, dataUrl: frame, kind: 'image' })
+          } catch {
+            /* ignore */
+          }
+          continue
         }
-        next.push({ name: file.name, dataUrl, kind: file.type.startsWith('video/') ? 'video' : 'image' })
+        next.push({ name: file.name, dataUrl, kind: 'image' })
       }
       if (next.length) {
         setAttachments((prev) => [...prev, ...next])
