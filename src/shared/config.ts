@@ -121,7 +121,7 @@ export const modelName = (id: string): string => [...MODELS, ...GROQ_MODELS].fin
 export const DAILY_MESSAGE_LIMIT = 40
 /** How much of the thread the Interpreter re-reads. */
 export const MAX_CONTEXT_MESSAGES = 14
-export const MAX_MESSAGE_CHARS = 6_000
+export const MAX_MESSAGE_CHARS = 4_000_000
 export const MAX_OUTPUT_TOKENS = 2_048
 /**
  * Output budgets per agent call. A turn is at most two Interpreter calls and one

@@ -32,6 +32,38 @@ function fileToDataUrl(file: File): Promise<string> {
   })
 }
 
+function compressImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const img = new Image()
+    img.onload = () => {
+      URL.revokeObjectURL(url)
+      const max = 768
+      let { width, height } = img
+      if (width > max || height > max) {
+        const scale = max / Math.max(width, height)
+        width = Math.round(width * scale)
+        height = Math.round(height * scale)
+      }
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) {
+        reject(new Error('no canvas context'))
+        return
+      }
+      ctx.drawImage(img, 0, 0, width, height)
+      resolve(canvas.toDataURL('image/jpeg', 0.78))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('image load failed'))
+    }
+    img.src = url
+  })
+}
+
 export function Composer({
   value,
   onChange,
@@ -76,7 +108,10 @@ export function Composer({
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      if (canSend) onSend()
+      if (canSend) {
+        setAttachments([])
+        onSend()
+      }
     }
   }
 
@@ -135,7 +170,16 @@ export function Composer({
       for (const file of Array.from(files)) {
         if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) continue
         if (file.size > 4 * 1024 * 1024) continue // 4MB cap per file
-        const dataUrl = await fileToDataUrl(file)
+        let dataUrl: string
+        if (file.type.startsWith('image/')) {
+          try {
+            dataUrl = await compressImage(file)
+          } catch {
+            dataUrl = await fileToDataUrl(file)
+          }
+        } else {
+          dataUrl = await fileToDataUrl(file)
+        }
         next.push({ name: file.name, dataUrl, kind: file.type.startsWith('video/') ? 'video' : 'image' })
       }
       if (next.length) {
@@ -240,7 +284,10 @@ export function Composer({
         ) : (
           <button
             type="button"
-            onClick={onSend}
+            onClick={() => {
+              setAttachments([])
+              onSend()
+            }}
             disabled={!canSend}
             aria-label="Send"
             className="grid size-8 place-items-center rounded-full bg-fg text-bg transition-[opacity,transform] active:scale-95 disabled:opacity-25"
