@@ -33,9 +33,13 @@ jobs:
         run: bun run build
         env:
           NODE_OPTIONS: --max-old-space-size=3072
+          GITHUB_PAGES: 'true'
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      - name: SPA fallback for GitHub Pages
+        run: cp dist/client/index.html dist/client/404.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
