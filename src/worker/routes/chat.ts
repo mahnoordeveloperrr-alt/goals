@@ -86,6 +86,12 @@ chat.post('/', async (c) => {
     ? `${textOnly}\n\n[Image analysis]\n${descriptions.map((d, i) => `Image ${i + 1}: ${d}`).join('\n')}`
     : textOnly
 
+  // Save what the shared media contains to long-term memory, so the agents
+  // remember it across conversations even after the image data is gone.
+  if (descriptions.length) {
+    await remember(descriptions.map((d) => ({ kind: 'resource', content: d.slice(0, 240), confidence: 'assumed' })))
+  }
+
   const used = await turnsToday(db, owner)
   if (used >= DAILY_MESSAGE_LIMIT) {
     return c.json({ error: 'limit', message: `You have reached today's limit of ${DAILY_MESSAGE_LIMIT} turns.`, resetsAt: dayRange().end }, 429)
