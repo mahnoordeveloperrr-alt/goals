@@ -113,6 +113,14 @@ function videoFrame(dataUrl: string): Promise<string | null> {
   })
 }
 
+function buildContent(text: string, attachments: Attachment[]): string {
+  const refs = attachments
+    .map((a) => (a.kind === 'image' ? `![${a.name}](${a.dataUrl})` : `[video: ${a.name}](${a.dataUrl})`))
+    .join('\n')
+  const base = text.trimEnd()
+  return refs ? (base ? `${base}\n${refs}` : refs) : base
+}
+
 export function Composer({
   value,
   onChange,
@@ -124,7 +132,7 @@ export function Composer({
 }: {
   value: string
   onChange: (value: string) => void
-  onSend: () => void
+  onSend: (content: string) => void
   /** A turn is in flight; the send button becomes a wait state. */
   busy: boolean
   disabled?: boolean
@@ -158,8 +166,9 @@ export function Composer({
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       if (canSend) {
+        const content = buildContent(value, attachments)
         setAttachments([])
-        onSend()
+        onSend(content)
       }
     }
   }
@@ -242,12 +251,9 @@ export function Composer({
       }
       if (next.length) {
         setAttachments((prev) => [...prev, ...next])
-        // Append markdown references to the value so they travel with the message.
-        const refs = next
-          .map((a) => (a.kind === 'image' ? `![${a.name}](${a.dataUrl})` : `[video: ${a.name}](${a.dataUrl})`))
-          .join('\n')
-        const base = value.trimEnd()
-        onChange(base ? `${base}\n${refs}` : refs)
+        // Keep the base64 out of the textarea: it is merged into the message
+        // only at send time (see buildContent), so typing stays snappy and the
+        // chat bubble never shows a wall of base64.
       }
     } finally {
       setAttaching(false)
@@ -343,8 +349,9 @@ export function Composer({
           <button
             type="button"
             onClick={() => {
+              const content = buildContent(value, attachments)
               setAttachments([])
-              onSend()
+              onSend(content)
             }}
             disabled={!canSend}
             aria-label="Send"

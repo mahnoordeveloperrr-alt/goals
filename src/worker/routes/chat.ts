@@ -129,7 +129,7 @@ chat.post('/', async (c) => {
   const userAt = t + 1
   await db
     .prepare(`INSERT INTO chat_messages (id, owner_sub, thread_id, role, content, payload, created_at) VALUES (?, ?, ?, 'user', ?, NULL, ?)`)
-    .bind(userMessageId, owner, threadId, storedContent, userAt)
+    .bind(userMessageId, owner, threadId, textOnly, userAt)
     .run()
 
   const instruction = checkin

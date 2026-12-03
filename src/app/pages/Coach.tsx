@@ -87,13 +87,16 @@ export function Coach() {
   async function send(text: string, checkin?: 'daily' | 'weekly') {
     const content = text.trim()
     if (!content || pending) return
+    const display = content
+      .replace(/!\[([^\]]*)\]\(data:[^)]+\)/g, '[$1 (image)]')
+      .replace(/\[video: ([^\]]*)\]\(data:[^)]+\)/g, '[$1 (video)]')
     if (!aiReady) {
       toast('Add your API key to wake the agents.', 'danger')
       return
     }
     setError(null)
     setDraft('')
-    setPending({ content: checkin ? `Start my ${checkin} check-in` : content, stage: 'understanding' })
+    setPending({ content: checkin ? `Start my ${checkin} check-in` : display, stage: 'understanding' })
     const activeThread = threadId
     try {
       await streamChat(
@@ -236,7 +239,7 @@ export function Coach() {
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={() => void send(draft)}
+              onSend={(content) => void send(content)}
               busy={Boolean(pending)}
               disabled={!aiReady || limitReached}
               placeholder={aiReady ? 'Say it the way you would say it out loud…' : 'Add an API key to start talking to the agents'}
