@@ -1,0 +1,54 @@
+import { Hono } from 'hono'
+
+import { aiConfigured } from './ai'
+import { authMode, requireUser } from './auth'
+import { requireDb } from './db'
+import type { AppContext, Env } from './env'
+import { account } from './routes/account'
+import { chat } from './routes/chat'
+import { checkins } from './routes/checkins'
+import { push } from './routes/push'
+import { digest } from './routes/digest'
+import { goals } from './routes/goals'
+import { habits } from './routes/habits'
+import { memory } from './routes/memory'
+import { insights } from './routes/plan'
+import { proposals } from './routes/proposals'
+import { tasks } from './routes/tasks'
+import { threads } from './routes/threads'
+
+const app = new Hono<AppContext>()
+
+app.get('/api/auth/status', (c) => {
+  c.header('Cache-Control', 'private, no-store')
+  return c.json({ mode: authMode(c.env, c.req.raw), database: Boolean(c.env.DB), ai: aiConfigured(c.env) })
+})
+app.get('/api/health', (c) => c.json({ ok: true }))
+
+const api = new Hono<AppContext>()
+api.use('*', requireUser, requireDb)
+api.route('/', account)
+api.route('/goals', goals)
+api.route('/tasks', tasks)
+api.route('/habits', habits)
+api.route('/memory', memory)
+api.route('/threads', threads)
+api.route('/chat', chat)
+api.route('/checkins', checkins)
+api.route('/push', push)
+api.route('/digest', digest)
+api.route('/proposals', proposals)
+api.route('/', insights)
+app.route('/api', api)
+
+app.onError((error, c) => {
+  console.error(error)
+  return c.json({ error: 'Something went wrong.' }, 500)
+})
+app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'Not found.' }, 404) : c.env.ASSETS.fetch(c.req.raw)))
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return Promise.resolve(app.fetch(request, env, ctx))
+  },
+}

@@ -1,0 +1,277 @@
+// Types shared by the Worker (src/worker) and the app (src/app).
+
+import type { ProviderId } from './config'
+
+export type GoalStatus = 'active' | 'paused' | 'achieved' | 'dropped' | 'archived'
+export type Priority = 'low' | 'medium' | 'high' | 'critical'
+export type Horizon = 'year' | 'quarter' | 'month' | 'week'
+export type WorkStatus = 'todo' | 'doing' | 'done'
+export type MemoryKind = 'fact' | 'preference' | 'constraint' | 'resource' | 'skill' | 'identity'
+export type Confidence = 'confirmed' | 'assumed'
+export type Period = 'day' | 'week' | 'month' | 'year'
+export type CheckinKind = 'daily' | 'weekly'
+
+/** Whether a check-in is due, and how consistent it has been. */
+export interface CheckinStatus {
+  today: string
+  weekStart: string
+  /** Consecutive days with a daily check-in. */
+  streak: number
+  dailyDue: boolean
+  weeklyDue: boolean
+  lastDaily: { day: string; at: number } | null
+  lastWeekly: { day: string; at: number } | null
+}
+
+export interface GoalCounts {
+  milestones: number
+  milestonesDone: number
+  tasks: number
+  tasksDone: number
+}
+
+export interface Goal {
+  id: string
+  title: string
+  description: string
+  category: string
+  status: GoalStatus
+  priority: Priority
+  horizon: Horizon
+  targetDate: string | null
+  successMetric: string
+  progress: number
+  createdAt: number
+  updatedAt: number
+  counts: GoalCounts
+}
+
+export interface Milestone {
+  id: string
+  goalId: string
+  title: string
+  detail: string
+  dueDate: string | null
+  status: WorkStatus
+  position: number
+}
+
+export interface Task {
+  id: string
+  goalId: string | null
+  milestoneId: string | null
+  title: string
+  detail: string
+  dueDate: string | null
+  status: WorkStatus
+  priority: Priority
+  estimateMinutes: number | null
+  createdAt: number
+  completedAt: number | null
+}
+
+export interface HabitDay {
+  day: string
+  done: boolean
+}
+
+export interface Habit {
+  id: string
+  goalId: string | null
+  title: string
+  cadence: string
+  targetPerWeek: number
+  createdAt: number
+  streak: number
+  /** The last seven days, oldest first, ending today. */
+  last7: HabitDay[]
+}
+
+export interface Memory {
+  id: string
+  kind: MemoryKind
+  content: string
+  confidence: Confidence
+  createdAt: number
+}
+
+export interface Profile {
+  context: string
+  updatedAt: number | null
+}
+
+export interface Thread {
+  id: string
+  title: string
+  createdAt: number
+  updatedAt: number
+}
+
+export type MessageRole = 'user' | 'interpreter' | 'strategist' | 'system'
+
+/** Structured output Agent 1 hands to Agent 2. */
+export interface Brief {
+  objective: string
+  why: string
+  current_state: string
+  target_state: string
+  confirmed: string[]
+  assumptions: string[]
+  missing: string[]
+  constraints: string[]
+  resources: string[]
+  success_metrics: string[]
+  deadline: string | null
+  priority: Priority
+  horizon: Horizon
+}
+
+export interface StrategyTask {
+  title: string
+  detail: string
+  dueDate: string | null
+  estimateMinutes: number | null
+  priority: Priority
+}
+
+export interface StrategyMilestone {
+  title: string
+  detail: string
+  dueDate: string | null
+  tasks: StrategyTask[]
+}
+
+export interface StrategyGoal {
+  title: string
+  description: string
+  category: string
+  horizon: Horizon
+  targetDate: string | null
+  priority: Priority
+  successMetric: string
+}
+
+/** Structured output Agent 2 hands back to Agent 1. */
+export interface Strategy {
+  assessment: string
+  approach: string[]
+  goal: StrategyGoal | null
+  milestones: StrategyMilestone[]
+  tasks: StrategyTask[]
+  risks: { risk: string; mitigation: string }[]
+  questions: string[]
+  recommendations: string[]
+  confidence: number
+}
+
+export type MessagePayload =
+  | { kind: 'brief'; brief: Brief; readiness: 'needs_info' | 'ready' }
+  | { kind: 'strategy'; strategy: Strategy }
+  | { kind: 'answer'; questions?: string[]; proposalId?: string }
+  | null
+
+export interface Message {
+  id: string
+  threadId: string
+  role: MessageRole
+  content: string
+  payload: MessagePayload
+  createdAt: number
+}
+
+export interface ProposalPayload {
+  goal: StrategyGoal | null
+  milestones: StrategyMilestone[]
+  tasks: StrategyTask[]
+  risks: { risk: string; mitigation: string }[]
+  approach: string[]
+  assessment: string
+  recommendations: string[]
+}
+
+export interface Proposal {
+  id: string
+  threadId: string
+  title: string
+  summary: string
+  rationale: string
+  payload: ProposalPayload | null
+  status: 'pending' | 'approved' | 'rejected'
+  createdAt: number
+  decidedAt: number | null
+}
+
+export interface ThreadPage {
+  thread: Thread
+  messages: Message[]
+  proposals: Proposal[]
+}
+
+export interface AgentModel {
+  id: string
+  name: string
+  /** Present in the live Freebuff catalogue. */
+  available: boolean
+}
+
+export interface Me {
+  user: { sub: string; name?: string; email?: string; picture?: string }
+  capabilities: { ai: boolean; provider: ProviderId; database: boolean; auth: 'freebuff' | 'development' }
+  usage: { used: number; limit: number; resetsAt: number }
+  agents: { interpreter: AgentModel; strategist: AgentModel }
+}
+
+export interface OverviewStats {
+  activeGoals: number
+  openTasks: number
+  dueToday: number
+  overdue: number
+  doneThisWeek: number
+  weekTasksTotal: number
+  taskStreak: number
+  completion: number
+  bestStreak: number
+  habitsDoneToday: number
+  habitsTotal: number
+  pendingProposals: number
+}
+
+export interface Overview {
+  stats: OverviewStats
+  goals: Goal[]
+  today: Task[]
+  week: Task[]
+  habits: Habit[]
+  trend: { label: string; done: number }[]
+  categories: { name: string; count: number }[]
+}
+
+export interface PlanBucket {
+  key: string
+  label: string
+  start: string
+  end: string
+  tasks: Task[]
+  milestones: Milestone[]
+}
+
+export interface Plan {
+  period: Period
+  start: string
+  end: string
+  buckets: PlanBucket[]
+  goals: Goal[]
+}
+
+export interface GoalDetail {
+  goal: Goal
+  milestones: Milestone[]
+  tasks: Task[]
+}
+
+/** Server-sent events on POST /api/chat. */
+export type ChatStage = 'understanding' | 'strategizing' | 'explaining'
+export type ChatEvent =
+  | { type: 'stage'; stage: ChatStage }
+  | { type: 'done'; thread: Thread; messages: Message[]; proposals: Proposal[]; usage: Me['usage'] }
+  | { type: 'error'; code: string; message: string }

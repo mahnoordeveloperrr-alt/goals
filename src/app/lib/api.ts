@@ -1,0 +1,301 @@
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+
+import type {
+  CheckinStatus,
+  Goal,
+  GoalDetail,
+  Milestone,
+  Habit,
+  Me,
+  Memory,
+  Overview,
+  Period,
+  Plan,
+  Profile,
+  Proposal,
+  Task,
+  Thread,
+  ThreadPage,
+} from '../../shared/types'
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public code?: string,
+    public resetsAt?: number,
+  ) {
+    super(message)
+  }
+}
+
+export async function readError(response: Response): Promise<ApiError> {
+  let message = response.statusText || 'Request failed.'
+  let code: string | undefined
+  let resetsAt: number | undefined
+  try {
+    const body = (await response.json()) as { error?: string; message?: string; resetsAt?: number }
+    message = body.message ?? body.error ?? message
+    code = body.error
+    resetsAt = body.resetsAt
+  } catch {
+    /* no body */
+  }
+  return new ApiError(response.status, message, code, resetsAt)
+}
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  const { json, ...rest } = init ?? {}
+  const response = await fetch(`/api${path}`, {
+    credentials: 'same-origin',
+    ...rest,
+    headers: { accept: 'application/json', ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...(rest.headers ?? {}) },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+  })
+  if (!response.ok) throw await readError(response)
+  return (await response.json()) as T
+}
+
+/** Everything the workspace edits can move these queries. */
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins']]) {
+  for (const key of keys) void client.invalidateQueries({ queryKey: key })
+}
+
+export const useMe = () =>
+  useQuery({
+    queryKey: ['me'],
+    queryFn: () => api<Me>('/me'),
+    retry: false,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    // Until an API key is configured, keep checking so the app unlocks on its own.
+    refetchInterval: (query) => (query.state.data && !query.state.data.capabilities.ai ? 5_000 : false),
+  })
+
+export function useCheckAi() {
+  return useMutation({ mutationFn: () => api<{ ok: boolean; model: string; name: string; reply: string }>('/ai/check') })
+}
+
+export function useDigestPreview() {
+  return useMutation({ mutationFn: () => api<{ subject: string; text: string; html: string; stats: { goals: number; doneThisWeek: number; open: number; overdue: number } }>('/digest/preview', { method: 'GET' }) })
+}
+
+export function useSendDigest() {
+  return useMutation({ mutationFn: (to: string) => api<{ ok: boolean; id?: string }>('/digest/send', { method: 'POST', json: { to } }) })
+}
+
+export const useGoals = () => useQuery({ queryKey: ['goals'], queryFn: () => api<{ items: Goal[] }>('/goals') })
+export const useGoal = (id: string | undefined) =>
+  useQuery({ queryKey: ['goal', id], queryFn: () => api<GoalDetail>(`/goals/${id}`), enabled: Boolean(id) })
+
+export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => api<Overview>('/overview') })
+export const usePlan = (period: Period, anchor: string) =>
+  useQuery({ queryKey: ['plan', period, anchor], queryFn: () => api<Plan>(`/plan?period=${period}&anchor=${anchor}`) })
+
+export const useTimeline = () => useQuery({ queryKey: ['timeline'], queryFn: () => api<{ goals: Goal[]; milestones: Milestone[]; tasks: Task[] }>('/timeline') })
+
+export const useHabits = () => useQuery({ queryKey: ['habits'], queryFn: () => api<{ items: Habit[] }>('/habits') })
+export const useMemory = () => useQuery({ queryKey: ['memory'], queryFn: () => api<{ profile: Profile; facts: Memory[] }>('/memory') })
+
+export const useThreads = () => useQuery({ queryKey: ['threads'], queryFn: () => api<{ items: Thread[] }>('/threads') })
+export const useSearchThreads = (query: string) =>
+  useQuery({
+    queryKey: ['threads', 'search', query],
+    queryFn: () => api<{ items: Thread[] }>(`/threads/search?q=${encodeURIComponent(query)}`),
+    enabled: query.trim().length > 1,
+    staleTime: 10_000,
+  })
+export const useThread = (id: string | null) =>
+  useQuery({
+    queryKey: ['thread', id],
+    queryFn: () => api<ThreadPage>(`/threads/${id}`),
+    enabled: Boolean(id),
+    staleTime: 10_000,
+    retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status === 404),
+  })
+export const useProposals = () => useQuery({ queryKey: ['proposals'], queryFn: () => api<{ items: Proposal[] }>('/proposals') })
+
+export const useCheckins = () =>
+  useQuery({
+    queryKey: ['checkins'],
+    queryFn: () => api<CheckinStatus>('/checkins'),
+    staleTime: 60_000,
+    retry: false,
+  })
+
+// --- Goals ----------------------------------------------------------------
+
+export type GoalInput = {
+  title: string
+  description?: string
+  category?: string
+  priority?: string
+  horizon?: string
+  targetDate?: string | null
+  successMetric?: string
+  status?: string
+}
+
+export function useCreateGoal() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: GoalInput) => api<{ goal: Goal }>('/goals', { method: 'POST', json: input }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useUpdateGoal() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<GoalInput> }) => api<{ goal: Goal }>(`/goals/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useDeleteGoal() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => api(`/goals/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client) })
+}
+
+export function useAddMilestone() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, title, dueDate }: { goalId: string; title: string; dueDate?: string | null }) =>
+      api(`/goals/${goalId}/milestones`, { method: 'POST', json: { title, dueDate } }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useUpdateMilestone() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, id, patch }: { goalId: string; id: string; patch: { status?: string; title?: string; dueDate?: string | null } }) =>
+      api(`/goals/${goalId}/milestones/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useDeleteMilestone() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, id }: { goalId: string; id: string }) => api(`/goals/${goalId}/milestones/${id}`, { method: 'DELETE' }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+// --- Tasks ----------------------------------------------------------------
+
+export function useCreateTask() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { title: string; dueDate?: string | null; goalId?: string | null; milestoneId?: string | null; priority?: string; estimateMinutes?: number | null }) =>
+      api<{ task: Task }>('/tasks', { method: 'POST', json: input }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useUpdateTask() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api<{ task: Task }>(`/tasks/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useDeleteTask() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => api(`/tasks/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client) })
+}
+
+// --- Habits ---------------------------------------------------------------
+
+export function useCreateHabit() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { title: string; cadence?: string; targetPerWeek?: number; goalId?: string | null }) =>
+      api<{ items: Habit[] }>('/habits', { method: 'POST', json: input }),
+    onSuccess: ({ items }) => {
+      client.setQueryData(['habits'], { items })
+      refresh(client, [['overview']])
+    },
+  })
+}
+
+export function useToggleHabit() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, day }: { id: string; day: string }) => api<{ items: Habit[] }>(`/habits/${id}/toggle`, { method: 'POST', json: { day } }),
+    onSuccess: ({ items }) => {
+      client.setQueryData(['habits'], { items })
+      refresh(client, [['overview']])
+    },
+  })
+}
+
+export function useDeleteHabit() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => api(`/habits/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client) })
+}
+
+// --- Memory ---------------------------------------------------------------
+
+export function useSaveProfile() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (context: string) => api<{ profile: Profile }>('/memory/profile', { method: 'PATCH', json: { context } }),
+    onSuccess: () => refresh(client, [['memory']]),
+  })
+}
+
+export function useAddMemory() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { kind: string; content: string; confidence: string }) => api<{ memory: Memory }>('/memory', { method: 'POST', json: input }),
+    onSuccess: () => refresh(client, [['memory']]),
+  })
+}
+
+export function useDeleteMemory() {
+  const client = useQueryClient()
+  return useMutation({ mutationFn: (id: string) => api(`/memory/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client, [['memory']]) })
+}
+
+// --- Proposals ------------------------------------------------------------
+
+export function useDecideProposal() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
+      api<{ ok: true; goalId?: string | null }>(`/proposals/${id}/${decision}`, { method: 'POST' }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+// --- Threads --------------------------------------------------------------
+
+export function useDeleteThread() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api(`/threads/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => {
+      client.removeQueries({ queryKey: ['thread', id] })
+      refresh(client, [['threads']])
+    },
+  })
+}
+
+export function useRenameThread() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => api<{ thread: Thread }>(`/threads/${id}`, { method: 'PATCH', json: { title } }),
+    onSuccess: () => refresh(client, [['threads'], ['thread']]),
+  })
+}
+
+export function useDeleteAllData() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api('/account/data', { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries(),
+  })
+}

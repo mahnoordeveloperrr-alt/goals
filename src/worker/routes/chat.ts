@@ -1,0 +1,237 @@
+// POST /api/chat: one person turn in, a two-agent exchange out. The reply is a
+// server-sent event stream of ChatEvent JSON (shared/types.ts). The browser
+// never talks to the AI provider; this route does, with the Worker's key.
+
+import { Hono } from 'hono'
+import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
+
+import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
+import { todayKey } from '../../shared/dates'
+import type { ChatEvent, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
+import { AiError, aiConfigured, providerFor } from '../ai'
+import { explain, interpret, strategize } from '../agents/orchestrator'
+import { dayRange, id, now, titleFrom, turnsToday } from '../db'
+import type { AppContext } from '../env'
+import {
+  buildContext,
+  buildPlanningContext,
+  listMemories,
+  mapMessage,
+  mapProposal,
+  mapThread,
+} from '../store'
+
+export const chat = new Hono<AppContext>()
+
+const CHECKINS: Record<string, { title: string; instruction: string }> = {
+  daily: {
+    title: 'Daily check-in',
+    instruction:
+      "It is the person's daily check-in. Ask about what they finished today, what got in the way, and whether tomorrow's work still fits their capacity. Keep it to two questions, and adjust the plan only if they confirm.",
+  },
+  weekly: {
+    title: 'Weekly check-in',
+    instruction:
+      "It is the person's weekly check-in. Compare the last seven days of work and habit data with their goals, name what slipped and by how much, and ask what changed in their week. If the plan needs adjusting, say exactly what you would change and wait for approval.",
+  },
+}
+
+// One turn in flight per person in this isolate. A turn costs three model
+// calls, so a double-submit should not spend twice.
+const inflight = new Map<string, number>()
+const INFLIGHT_TTL = 3 * 60_000
+const busy = (owner: string) => {
+  const at = inflight.get(owner)
+  if (at && Date.now() - at < INFLIGHT_TTL) return true
+  inflight.delete(owner)
+  return false
+}
+
+type Input = { threadId?: unknown; content?: unknown; checkin?: unknown }
+type Row = Record<string, unknown>
+
+chat.post('/', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  if (!aiConfigured(c.env)) {
+    const provider = PROVIDERS[providerFor(c.env)]
+    return c.json({ error: 'not_configured', message: `No ${provider.label} API key is configured yet. Add ${provider.keyName} in Sites → Secrets.` }, 503)
+  }
+  if (busy(owner)) return c.json({ error: 'busy', message: 'The agents are still working on your last message.' }, 429)
+
+  const input = await c.req.json<Input>().catch(() => ({}) as Input)
+  const checkin = typeof input.checkin === 'string' && CHECKINS[input.checkin] ? (input.checkin as 'daily' | 'weekly') : null
+  const answers = typeof input.content === 'string' ? input.content.replace(/\r\n?/g, '\n').trim() : ''
+  // A check-in opened from the card carries the person's own answers; the one
+  // started from a button carries none, and the agent opens the questions.
+  const storedContent = checkin ? answers || `Let's do my ${checkin} check-in.` : answers
+  if (!storedContent) return c.json({ error: 'empty', message: 'Write a message first.' }, 400)
+  if (storedContent.length > MAX_MESSAGE_CHARS) {
+    return c.json({ error: 'too_long', message: `Messages can be up to ${MAX_MESSAGE_CHARS.toLocaleString()} characters.` }, 400)
+  }
+  if (input.threadId !== undefined && typeof input.threadId !== 'string') return c.json({ error: 'thread', message: 'Invalid conversation.' }, 400)
+
+  const used = await turnsToday(db, owner)
+  if (used >= DAILY_MESSAGE_LIMIT) {
+    return c.json({ error: 'limit', message: `You have reached today's limit of ${DAILY_MESSAGE_LIMIT} turns.`, resetsAt: dayRange().end }, 429)
+  }
+
+  const t = now()
+  let threadRow = input.threadId
+    ? await db.prepare(`SELECT * FROM threads WHERE owner_sub = ? AND id = ?`).bind(owner, input.threadId).first<Row>()
+    : null
+  if (input.threadId && !threadRow) return c.json({ error: 'not_found', message: 'This conversation no longer exists.' }, 404)
+
+  // History before this turn: the Interpreter sees the person's words and its
+  // own earlier answers, never the Strategist's raw output (it was explained).
+  const history = threadRow
+    ? (
+        await db
+          .prepare(`SELECT role, content FROM chat_messages WHERE owner_sub = ? AND thread_id = ? AND role IN ('user','interpreter') ORDER BY created_at DESC LIMIT ?`)
+          .bind(owner, threadRow.id, MAX_CONTEXT_MESSAGES)
+          .all()
+      ).results
+        .map((row) => ({ role: (row.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant', content: String(row.content).slice(0, 1_500) }))
+        .reverse()
+        .filter((m) => m.content.trim())
+    : []
+
+  if (!threadRow) {
+    threadRow = { id: id(), owner_sub: owner, title: checkin ? CHECKINS[checkin]!.title : titleFrom(storedContent), created_at: t, updated_at: t }
+    await db
+      .prepare(`INSERT INTO threads (id, owner_sub, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+      .bind(threadRow.id, owner, threadRow.title, t, t)
+      .run()
+  }
+  const threadId = String(threadRow.id)
+  const userMessageId = id()
+  const userAt = t + 1
+  await db
+    .prepare(`INSERT INTO chat_messages (id, owner_sub, thread_id, role, content, payload, created_at) VALUES (?, ?, ?, 'user', ?, NULL, ?)`)
+    .bind(userMessageId, owner, threadId, storedContent, userAt)
+    .run()
+
+  const instruction = checkin
+    ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
+    : storedContent
+  const usage = { used: used + 1, limit: DAILY_MESSAGE_LIMIT, resetsAt: dayRange().end }
+  inflight.set(owner, Date.now())
+
+  c.header('Cache-Control', 'private, no-store')
+  return streamSSE(c, async (stream) => {
+    const work = run(stream)
+    c.executionCtx.waitUntil(work)
+    await work
+  })
+
+  async function insert(role: 'interpreter' | 'strategist', content: string, payload: MessagePayload, at: number) {
+    const messageId = id()
+    await db
+      .prepare(`INSERT INTO chat_messages (id, owner_sub, thread_id, role, content, payload, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(messageId, owner, threadId, role, content, payload ? JSON.stringify(payload) : null, at)
+      .run()
+    return messageId
+  }
+
+  async function remember(items: { kind: string; content: string; confidence: string }[]) {
+    if (!items.length) return
+    const known = new Set((await listMemories(db, owner, 150)).map((m) => m.content.toLowerCase()))
+    const statements = items
+      .filter((item) => !known.has(item.content.toLowerCase()))
+      .slice(0, 4)
+      .map((item) =>
+        db
+          .prepare(`INSERT INTO memories (id, owner_sub, kind, content, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+          .bind(id(), owner, item.kind, item.content, item.confidence, now()),
+      )
+    if (statements.length) await db.batch(statements)
+  }
+
+  async function run(stream: SSEStreamingApi) {
+    const send = async (event: ChatEvent) => {
+      try {
+        await stream.writeSSE({ data: JSON.stringify(event) })
+      } catch {
+        /* the reader left; the work still finishes under waitUntil */
+      }
+    }
+    const heartbeat = setInterval(() => {
+      void stream.write(': keepalive\n\n').catch(() => {})
+    }, 12_000)
+    let proposal: Proposal | null = null
+
+    try {
+      await send({ type: 'stage', stage: 'understanding' })
+      const context = await buildContext(db, owner)
+      const understanding = await interpret(c.env, { context, history, message: instruction })
+      await remember(understanding.memory)
+
+      if (!understanding.brief) {
+        await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
+      } else {
+        const brief = understanding.brief
+        await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
+
+        await send({ type: 'stage', stage: 'strategizing' })
+        const strategy = await strategize(c.env, { brief, planningContext: await buildPlanningContext(db, owner) })
+        await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
+
+        await send({ type: 'stage', stage: 'explaining' })
+        const explained = await explain(c.env, { brief, strategy, context })
+        const hasWork = Boolean(strategy.goal || strategy.milestones.length || strategy.tasks.length)
+        const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
+
+        if (draft && hasWork) {
+          const payload: ProposalPayload = {
+            goal: strategy.goal,
+            milestones: strategy.milestones,
+            tasks: strategy.tasks,
+            risks: strategy.risks,
+            approach: strategy.approach,
+            assessment: strategy.assessment,
+            recommendations: strategy.recommendations,
+          }
+          const proposalId = id()
+          await db
+            .prepare(`INSERT INTO proposals (id, owner_sub, thread_id, title, summary, rationale, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
+            .bind(proposalId, owner, threadId, draft.title, draft.summary, draft.rationale, JSON.stringify(payload), now())
+            .run()
+          const row = await db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND id = ?`).bind(owner, proposalId).first<Row>()
+          proposal = row ? mapProposal(row) : null
+        }
+
+        await insert('interpreter', explained.reply, { kind: 'answer', questions: explained.questions, proposalId: proposal?.id }, now())
+      }
+
+      if (checkin) {
+        // Recording the check-in after a complete turn is what makes the card
+        // stop asking for the rest of the day.
+        await db
+          .prepare(`INSERT OR REPLACE INTO checkins (id, owner_sub, kind, day, note, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+          .bind(id(), owner, checkin, todayKey(), storedContent.slice(0, 600), now())
+          .run()
+      }
+
+      await db.prepare(`UPDATE threads SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(now(), owner, threadId).run()
+      const [freshThread, messageRows, proposalRows] = await Promise.all([
+        db.prepare(`SELECT * FROM threads WHERE owner_sub = ? AND id = ?`).bind(owner, threadId).first<Row>(),
+        db.prepare(`SELECT * FROM chat_messages WHERE owner_sub = ? AND thread_id = ? ORDER BY created_at ASC`).bind(owner, threadId).all(),
+        db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND thread_id = ? ORDER BY created_at DESC`).bind(owner, threadId).all(),
+      ])
+      await send({
+        type: 'done',
+        thread: mapThread(freshThread!),
+        messages: (messageRows.results as Row[]).map(mapMessage),
+        proposals: (proposalRows.results as Row[]).map(mapProposal),
+        usage,
+      })
+    } catch (error) {
+      const failure = error instanceof AiError ? error : new AiError('unavailable', 'Something went wrong. Try again.', 502)
+      if (!(error instanceof AiError)) console.error(error)
+      await send({ type: 'error', code: failure.code, message: failure.message })
+    } finally {
+      clearInterval(heartbeat)
+      inflight.delete(owner)
+    }
+  }
+})

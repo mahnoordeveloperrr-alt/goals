@@ -1,0 +1,41 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+
+import { Shell } from './components/Shell'
+import { ToastProvider } from './components/ui'
+import { Coach } from './pages/Coach'
+import { Goals } from './pages/Goals'
+import { GoalDetail } from './pages/GoalDetail'
+import { TimelinePage } from './pages/Timeline'
+import { Habits } from './pages/Habits'
+import { Insights } from './pages/Insights'
+import { MemoryPage } from './pages/Memory'
+import { PlanPage } from './pages/Plan'
+import { Settings } from './pages/Settings'
+
+const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
+
+export function App() {
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route index element={<Coach />} />
+              <Route path="goals" element={<Goals />} />
+              <Route path="goals/:id" element={<GoalDetail />} />
+              <Route path="timeline" element={<TimelinePage />} />
+              <Route path="plan" element={<PlanPage />} />
+              <Route path="habits" element={<Habits />} />
+              <Route path="insights" element={<Insights />} />
+              <Route path="memory" element={<MemoryPage />} />
+              <Route path="settings" element={<Settings />} />
+            </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
+    </QueryClientProvider>
+  )
+}

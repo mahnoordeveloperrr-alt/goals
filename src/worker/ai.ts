@@ -1,0 +1,276 @@
+// The AI client for the two agents. Freebuff and Groq both speak the same
+// OpenAI-style chat completions protocol, so this is one thin layer plus a
+// provider switch: one request per reply, streamed when the model supports it,
+// with the provider's errors turned into messages the app can show.
+// The key is read from env here and nowhere else.
+
+import { MAX_OUTPUT_TOKENS, PROVIDERS, isProviderModel, type ModelId, type ProviderId } from '../shared/config'
+import type { Env } from './env'
+
+export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+/** gpt-oss thinks before answering; how much is a per-call budget decision. */
+export type Effort = 'low' | 'medium' | 'high'
+
+export class AiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status = 502,
+  ) {
+    super(message)
+  }
+}
+
+/**
+ * Which provider this deployment talks to. An explicit AI_PROVIDER wins, then a
+ * Groq base URL, then whichever key exists (Freebuff first, so adding a Groq key
+ * to an existing Freebuff setup changes nothing).
+ */
+export function providerFor(env: Env): ProviderId {
+  if (env.AI_PROVIDER === 'groq' || env.AI_PROVIDER === 'freebuff') return env.AI_PROVIDER
+  if (/groq\.com/i.test(env.OPENAI_BASE_URL ?? '')) return 'groq'
+  if (env.OPENAI_API_KEY) return 'freebuff'
+  if (env.GROQ_API_KEY) return 'groq'
+  return 'freebuff'
+}
+
+function apiKey(env: Env): string | undefined {
+  // A Groq key stored as OPENAI_API_KEY with AI_PROVIDER=groq is allowed so the
+  // variable name a host already has does not need to change.
+  return providerFor(env) === 'groq' ? (env.GROQ_API_KEY ?? env.OPENAI_API_KEY) : env.OPENAI_API_KEY
+}
+
+const apiBase = (env: Env): string => {
+  const id = providerFor(env)
+  const override = id === 'groq' ? (env.GROQ_BASE_URL ?? env.OPENAI_BASE_URL) : env.OPENAI_BASE_URL
+  return (override || PROVIDERS[id].url).replace(/\/$/, '')
+}
+
+export const aiConfigured = (env: Env) => Boolean(apiKey(env))
+
+function headers(env: Env): HeadersInit {
+  const key = apiKey(env)
+  if (!key) throw new AiError('not_configured', `No ${PROVIDERS[providerFor(env)].label} API key is configured.`, 503)
+  return { authorization: `Bearer ${key}`, 'content-type': 'application/json', accept: 'application/json' }
+}
+
+/**
+ * The model for one agent role. An env override must be served by the current
+ * provider; a typo silently falls back to that provider's default rather than to
+ * a model that would spend more than the owner expects.
+ */
+export function modelFor(env: Env, role: 'interpreter' | 'strategist'): ModelId {
+  const provider = providerFor(env)
+  const override = role === 'interpreter' ? env.AGENT_INTERPRETER_MODEL : env.AGENT_STRATEGIST_MODEL
+  if (isProviderModel(provider, override)) return override
+  return PROVIDERS[provider][role]
+}
+
+/** The provider's cheap model, for a call the configured model cannot serve. */
+export const fallbackModel = (env: Env, model: ModelId): ModelId => {
+  const fallback = PROVIDERS[providerFor(env)].fallback
+  return model === fallback ? model : fallback
+}
+
+// What the provider offers, cached per isolate. Only ids on the active
+// provider's list are kept; both catalogues list far more than the app will use.
+// A failed fetch yields null and the app carries on assuming every configured
+// model exists and none streams, which always works.
+type Capabilities = { streaming: boolean }
+const MODELS_TTL = 10 * 60_000
+let cache: { provider: ProviderId; at: number; models: Map<string, Capabilities> } | undefined
+const inflight = new Map<ProviderId, Promise<Map<string, Capabilities> | null>>()
+
+export async function availableModels(env: Env): Promise<Map<string, Capabilities> | null> {
+  const provider = providerFor(env)
+  if (cache && cache.provider === provider && Date.now() - cache.at < MODELS_TTL) return cache.models
+  const running = inflight.get(provider)
+  if (running) return running
+
+  const task = (async () => {
+    try {
+      const key = apiKey(env)
+      const response = await fetch(`${apiBase(env)}/models`, {
+        headers: key ? { authorization: `Bearer ${key}` } : {},
+        signal: AbortSignal.timeout(8_000),
+      })
+      if (!response.ok) return null
+      const body = (await response.json()) as { data?: { id: string; capabilities?: { streaming?: boolean } }[] }
+      const models = new Map<string, Capabilities>()
+      for (const model of body.data ?? []) {
+        if (!isProviderModel(provider, model.id)) continue
+        // Groq's list carries no capabilities object, but every chat model there
+        // streams, so presence in its catalogue is the whole answer.
+        models.set(model.id, { streaming: provider === 'groq' ? true : Boolean(model.capabilities?.streaming) })
+      }
+      cache = { provider, at: Date.now(), models }
+      return models
+    } catch {
+      return null
+    } finally {
+      inflight.delete(provider)
+    }
+  })()
+  inflight.set(provider, task)
+  return task
+}
+
+/** Turns a provider failure into something safe to show. Never includes the key. */
+async function failure(response: Response, env: Env): Promise<AiError> {
+  const { label, keyName } = PROVIDERS[providerFor(env)]
+  let code = ''
+  let detail = ''
+  try {
+    const body = (await response.json()) as { error?: { code?: string; message?: string } }
+    code = body.error?.code ?? ''
+    detail = (body.error?.message ?? '').slice(0, 160)
+  } catch {
+    /* not JSON */
+  }
+  const status = response.status
+  if (status === 401) return new AiError('invalid_key', `The ${label} API key is not valid. Update ${keyName} and try again.`, 503)
+  if (status === 402) return new AiError('no_credits', `${label} says the key is out of credits. Top it up, then try again.`, 503)
+  if (status === 403 && code === 'model_not_allowed') return new AiError('model_not_allowed', `The ${label} key is not allowed to use this model.`, 503)
+  if (status === 403) return new AiError('key_disabled', `The ${label} key is paused, disabled, or blocked in this region.`, 503)
+  if (status === 404) return new AiError('model_unavailable', `This model is not available on ${label} right now. Try another.`, 503)
+  if (status === 413) return new AiError('too_large', 'The request is too large for this model.', 400)
+  if (status === 429) return new AiError('busy', `${label} is rate-limiting this key. Try again in a moment.`, 429)
+  if (status === 400) return new AiError('refused', detail ? `The request was refused: ${detail}` : 'The request was refused.', 400)
+  return new AiError('unavailable', 'The model is unavailable right now. Try again shortly.', 503)
+}
+
+/**
+ * How long to wait after a 429. Groq's limits are per minute, so the honest
+ * answer is usually in `retry-after` or `x-ratelimit-reset-tokens` ("1.2s").
+ */
+function retryDelay(response: Response, attempt: number): number {
+  const cap = 15_000
+  const header = response.headers.get('retry-after')
+  if (header) {
+    const seconds = Number(header)
+    if (Number.isFinite(seconds)) return Math.min(Math.max(seconds * 1_000, 500), cap)
+    const date = Date.parse(header)
+    if (!Number.isNaN(date)) return Math.min(Math.max(date - Date.now(), 500), cap)
+  }
+  const reset = response.headers.get('x-ratelimit-reset-tokens')?.match(/^([\d.]+)s$/)
+  if (reset) return Math.min(Math.max(Number(reset[1]) * 1_000, 500), cap)
+  return [1_500, 5_000, 10_000][Math.min(attempt, 2)]!
+}
+
+/**
+ * One reply, as text pieces. Streams token by token when the model supports
+ * streaming, otherwise yields the whole reply once. `signal` aborts the
+ * upstream request; the client's own deadline is 240 seconds. A 429 is waited
+ * out (twice) instead of being handed to the person: a turn spends three calls,
+ * so one busy minute would otherwise lose the whole turn.
+ */
+export async function* complete(
+  env: Env,
+  input: { model: ModelId; messages: ChatMessage[]; signal?: AbortSignal; maxTokens?: number; effort?: Effort },
+): AsyncGenerator<string> {
+  const provider = providerFor(env)
+  const capabilities = await availableModels(env)
+  const stream = capabilities?.get(input.model)?.streaming ?? false
+  const timeout = AbortSignal.timeout(240_000)
+  const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout
+
+  const body: Record<string, unknown> = {
+    model: input.model,
+    messages: input.messages,
+    max_tokens: input.maxTokens ?? MAX_OUTPUT_TOKENS,
+    stream,
+  }
+  // gpt-oss reasoning tokens count against max_tokens, so a small budget with
+  // the default effort can end with no answer at all. The agents set it.
+  if (provider === 'groq' && input.model.startsWith('openai/gpt-oss') && input.effort) body.reasoning_effort = input.effort
+
+  let response!: Response
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      response = await fetch(`${apiBase(env)}/chat/completions`, {
+        method: 'POST',
+        headers: headers(env),
+        body: JSON.stringify(body),
+        signal,
+      })
+    } catch {
+      if (input.signal?.aborted) return
+      if (timeout.aborted) throw new AiError('timeout', 'The model took too long to answer.', 504)
+      throw new AiError('network', `Could not reach the ${PROVIDERS[provider].label} API.`, 503)
+    }
+    if (response.status !== 429 || attempt >= 2) break
+    const wait = retryDelay(response, attempt)
+    console.warn(`${PROVIDERS[provider].label} rate-limited this key; retrying in ${wait}ms (attempt ${attempt + 2} of 3).`)
+    await new Promise((resolve) => setTimeout(resolve, wait))
+    if (input.signal?.aborted) return
+  }
+  if (!response.ok) throw await failure(response, env)
+
+  if (!stream) {
+    const body = (await response.json()) as { choices?: { message?: { content?: string | null } }[] }
+    const text = body.choices?.[0]?.message?.content
+    if (typeof text !== 'string') throw new AiError('malformed', 'The model returned an empty reply.', 502)
+    yield text
+    return
+  }
+
+  yield* readSse(response, { client: input.signal, timeout })
+}
+
+/** One whole answer as text, for the agents' structured calls. */
+export async function generateText(
+  env: Env,
+  input: { model: ModelId; messages: ChatMessage[]; maxTokens?: number; effort?: Effort; signal?: AbortSignal },
+): Promise<string> {
+  let text = ''
+  for await (const piece of complete(env, input)) text += piece
+  return text
+}
+
+/** Reads an OpenAI-style SSE body, yielding each delta's text. */
+async function* readSse(response: Response, signals: { client?: AbortSignal; timeout: AbortSignal }): AsyncGenerator<string> {
+  if (!response.body) throw new AiError('malformed', 'The model returned no reply.', 502)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  try {
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += value
+      let end: number
+      while ((end = buffer.indexOf('\n\n')) !== -1) {
+        const event = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        const data = event
+          .split('\n')
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trim())
+          .join('\n')
+        if (!data || data === '[DONE]') continue
+        let chunk: { choices?: { delta?: { content?: string | null }; finish_reason?: string | null }[]; error?: { message?: string } }
+        try {
+          chunk = JSON.parse(data)
+        } catch {
+          throw new AiError('malformed', 'The reply was interrupted.', 502)
+        }
+        if (chunk.error) throw new AiError('unavailable', 'The model stopped unexpectedly.', 502)
+        const choice = chunk.choices?.[0]
+        // A cut-off reply is not a bad reply: say so, instead of letting the
+        // parser call half an object "unreadable".
+        if (choice?.finish_reason === 'length') {
+          throw new AiError('truncated', 'The model ran out of room before it finished. Try a narrower goal.', 502)
+        }
+        const text = choice?.delta?.content
+        if (text) yield text
+      }
+    }
+  } catch (error) {
+    if (error instanceof AiError) throw error
+    // The client went away; the caller keeps what arrived.
+    if (signals.client?.aborted) return
+    if (signals.timeout.aborted) throw new AiError('timeout', 'The model took too long to answer.', 504)
+    throw new AiError('interrupted', 'The reply was interrupted.', 502)
+  } finally {
+    reader.releaseLock()
+  }
+}

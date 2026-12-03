@@ -1,0 +1,252 @@
+import { AnimatePresence, motion } from 'motion/react'
+import {
+  BarChart3,
+  Brain,
+  CalendarDays,
+  CalendarRange,
+  Menu as MenuIcon,
+  MessageSquare,
+  Plus,
+  Repeat,
+  Settings as SettingsIcon,
+  Target,
+  X,
+} from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+
+function useOnline() {
+  const [online, setOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true)
+  useEffect(() => {
+    const on = () => setOnline(true)
+    const off = () => setOnline(false)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', off)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [])
+  return online
+}
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
+
+import { BRAND, INTERPRETER, STRATEGIST } from '../../shared/config'
+import { useCheckins, useMe, useOverview } from '../lib/api'
+import { scheduleCheckinReminder } from '../lib/notifications'
+import { startNewConversation } from '../lib/coach'
+import { cx } from '../lib/cx'
+import { Avatar, Button } from './ui'
+
+const NAV = [
+  { to: '/', label: 'Coach', icon: MessageSquare, end: true },
+  { to: '/goals', label: 'Goals', icon: Target },
+  { to: '/plan', label: 'Plan', icon: CalendarDays },
+  { to: '/timeline', label: 'Timeline', icon: CalendarRange },
+  { to: '/habits', label: 'Habits', icon: Repeat },
+  { to: '/insights', label: 'Insights', icon: BarChart3 },
+  { to: '/memory', label: 'Memory', icon: Brain },
+]
+
+export function Mark({ size = 28, className }: { size?: number; className?: string }) {
+  return (
+    <span
+      className={cx('grid shrink-0 place-items-center rounded-[9px] bg-fg text-white', className)}
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      <svg viewBox="0 0 24 24" width={size * 0.62} height={size * 0.62} fill="currentColor">
+        <path d="M12 1.6l2.35 8.05L22.4 12l-8.05 2.35L12 22.4l-2.35-8.05L1.6 12l8.05-2.35z" />
+      </svg>
+    </span>
+  )
+}
+
+export function Logo({ className, size = 28 }: { className?: string; size?: number }) {
+  return (
+    <Link to="/" className={cx('inline-flex items-center gap-2.5', className)} onClick={() => startNewConversation()}>
+      <Mark size={size} />
+      <span className="min-w-0">
+        <span className="block text-[15px] font-semibold leading-tight tracking-tight">{BRAND}</span>
+        <span className="block truncate text-[11px] leading-tight text-faint">Two-agent goal system</span>
+      </span>
+    </Link>
+  )
+}
+
+export function Shell() {
+  const [drawer, setDrawer] = useState(false)
+  const online = useOnline()
+  const location = useLocation()
+  const { data: checkins } = useCheckins()
+  useEffect(() => setDrawer(false), [location.pathname, location.search])
+  useEffect(() => {
+    if (!checkins) return
+    const due = checkins.dailyDue || checkins.weeklyDue
+    scheduleCheckinReminder(due, false)
+  }, [checkins])
+  return (
+    <div className="relative flex h-dvh overflow-hidden">
+      {!online && (
+        <div className="fixed inset-x-0 top-0 z-50 bg-warning-soft px-4 py-2 text-center text-[12.5px] text-warning">
+          You're offline. Cached conversations are still readable.
+        </div>
+      )}
+      <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-bg md:flex">
+        <Sidebar />
+      </aside>
+      <AnimatePresence>
+        {drawer && (
+          <motion.div
+            key="drawer"
+            className="fixed inset-0 z-40 bg-fg/30 md:hidden"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onMouseDown={() => setDrawer(false)}
+          >
+            <motion.aside
+              className="absolute inset-y-0 left-0 flex w-[280px] flex-col bg-bg shadow-dialog"
+              initial={{ x: -40, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: -40, opacity: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <Sidebar onClose={() => setDrawer(false)} />
+            </motion.aside>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-13 shrink-0 items-center gap-2 border-b border-line px-3 py-2 md:hidden">
+          <Button variant="ghost" size="icon" aria-label="Open menu" onClick={() => setDrawer(true)}>
+            <MenuIcon />
+          </Button>
+          <Logo size={24} />
+          <span className="ml-auto" />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="New conversation"
+            onClick={() => {
+              startNewConversation()
+            }}
+          >
+            <Plus />
+          </Button>
+        </header>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+
+function Sidebar({ onClose }: { onClose?: () => void }) {
+  const { data: me } = useMe()
+  const { data: overview } = useOverview()
+  const pending = overview?.stats.pendingProposals ?? 0
+  const name = me?.user.name ?? me?.user.email ?? 'You'
+  return (
+    <>
+      <div className="flex h-[62px] items-center justify-between px-4">
+        <Logo />
+        {onClose && (
+          <Button variant="ghost" size="icon-sm" aria-label="Close menu" onClick={onClose}>
+            <X />
+          </Button>
+        )}
+      </div>
+
+      <div className="px-3 pb-3">
+        <button
+          type="button"
+          onClick={() => startNewConversation()}
+          className="flex h-9 w-full items-center gap-2 rounded-control border border-line-strong bg-surface px-3 text-[13px] font-medium shadow-card transition-colors hover:bg-surface-2"
+        >
+          <Plus className="size-4" />
+          New conversation
+        </button>
+      </div>
+
+      <nav className="flex-1 space-y-0.5 px-3" aria-label="Workspace">
+        {NAV.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              cx(
+                'flex h-9 items-center gap-2.5 rounded-control px-3 text-[13.5px] transition-colors',
+                isActive ? 'bg-surface font-medium text-fg shadow-card' : 'text-muted hover:bg-surface hover:text-fg',
+              )
+            }
+          >
+            <item.icon className="size-4 shrink-0" />
+            <span className="flex-1">{item.label}</span>
+            {item.to === '/' && pending > 0 && (
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{pending}</span>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="mx-3 mb-3 rounded-tile bg-surface-2/70 p-3">
+        <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">The loop</p>
+        <div className="mt-2 space-y-1.5 text-[11.5px] leading-snug text-muted">
+          <p className="flex items-center gap-1.5">
+            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">1</span>
+            {INTERPRETER.name} understands you
+          </p>
+          <p className="flex items-center gap-1.5">
+            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">2</span>
+            {STRATEGIST.name} builds the plan
+          </p>
+          <p className="flex items-center gap-1.5">
+            <span className="grid size-4 place-items-center rounded-[5px] bg-accent text-[9px] font-bold text-white">✓</span>
+            You approve what changes
+          </p>
+        </div>
+      </div>
+
+      <div className="border-t border-line p-3">
+        <NavLink
+          to="/settings"
+          className={({ isActive }) => cx('flex h-11 items-center gap-2.5 rounded-control px-2 transition-colors', isActive ? 'bg-surface shadow-card' : 'hover:bg-surface')}
+        >
+          {me && <Avatar name={name} src={me.user.picture} size={28} />}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium">{name}</span>
+            <span className="block truncate text-[11.5px] text-faint">
+              {me ? `${me.usage.used} of ${me.usage.limit} turns today` : 'Account'}
+            </span>
+          </span>
+          <SettingsIcon className="size-4 text-faint" />
+        </NavLink>
+      </div>
+    </>
+  )
+}
+
+/** A page header shared by every workspace page. */
+export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-5 pt-6 sm:px-8">
+      <div className="min-w-0">
+        <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
+        {description && <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-muted">{description}</p>}
+      </div>
+      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+    </header>
+  )
+}
+
+export function PageBody({ children }: { children: ReactNode }) {
+  return (
+    <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 sm:px-8">{children}</div>
+    </div>
+  )
+}

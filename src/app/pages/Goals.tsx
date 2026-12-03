@@ -1,0 +1,223 @@
+import { ArrowUpRight, Plus, Target } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router'
+
+import { shortDate } from '../../shared/dates'
+import type { Goal } from '../../shared/types'
+import { PageBody, PageHeader } from '../components/Shell'
+import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
+import { useCreateGoal, useGoals } from '../lib/api'
+import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, titleCase } from '../lib/format'
+import { cx } from '../lib/cx'
+
+type Filter = 'active' | 'paused' | 'achieved' | 'archived' | 'all'
+
+export function Goals() {
+  const { data, isLoading } = useGoals()
+  const [filter, setFilter] = useState<Filter>('active')
+  const [creating, setCreating] = useState(false)
+  const items = data?.items ?? []
+  const filtered = items.filter((goal) =>
+    filter === 'all'
+      ? true
+      : filter === 'achieved'
+        ? goal.status === 'achieved' || goal.status === 'dropped'
+        : filter === 'archived'
+          ? goal.status === 'archived'
+          : goal.status === filter,
+  )
+
+  return (
+    <>
+      <PageHeader
+        title="Goals"
+        description="Every goal here was either approved by you from a plan, or written by you directly. Progress is measured from the work, not guessed."
+        actions={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            <Plus className="size-4" />
+            New goal
+          </Button>
+        }
+      />
+      <PageBody>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'active', label: `Active ${items.filter((g) => g.status === 'active').length}` },
+              { value: 'paused', label: 'Paused' },
+              { value: 'achieved', label: 'Closed' },
+              { value: 'archived', label: `Archived ${items.filter((g) => g.status === 'archived').length}` },
+              { value: 'all', label: 'All' },
+            ]}
+          />
+          <span className="text-[12px] text-faint">{filtered.length} shown</span>
+        </div>
+
+        {isLoading ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-[178px] animate-pulse rounded-card bg-surface-2/60" />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Target />}
+            title={items.length === 0 ? 'No goals yet' : 'Nothing in this view'}
+            description={
+              items.length === 0
+                ? 'Open the Coach and describe what you want to change. The agents will propose a dated plan; approving it creates your first goal, milestones and tasks.'
+                : 'Try another filter, or start a new goal.'
+            }
+            action={
+              items.length === 0 ? (
+                <Button onClick={() => setCreating(true)}>
+                  <Plus className="size-4" /> Create one manually
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {filtered.map((goal) => (
+              <GoalCard key={goal.id} goal={goal} />
+            ))}
+          </div>
+        )}
+      </PageBody>
+      <NewGoalDialog open={creating} onClose={() => setCreating(false)} />
+    </>
+  )
+}
+
+function GoalCard({ goal }: { goal: Goal }) {
+  return (
+    <Link
+      to={`/goals/${goal.id}`}
+      className="group flex flex-col rounded-card bg-surface p-4 shadow-card transition-shadow hover:shadow-pop"
+    >
+      <div className="flex items-center gap-2">
+        <span className={cx('rounded-[7px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]', CATEGORY_TONE[goal.category] ?? CATEGORY_TONE.personal)}>
+          {goal.category}
+        </span>
+        <span className="ml-auto flex items-center gap-1.5 text-[10.5px] capitalize text-faint">
+          <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
+          {goal.priority}
+        </span>
+      </div>
+      <h3 className="mt-2.5 line-clamp-2 text-[14.5px] font-semibold leading-snug tracking-[-0.01em]">{goal.title}</h3>
+      <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{goal.description || 'No description yet.'}</p>
+      <div className="mt-auto pt-3">
+        <Progress value={goal.progress} tone={goal.status === 'achieved' ? 'success' : 'accent'} />
+        <div className="mt-2 flex items-center justify-between text-[11.5px] text-faint">
+          <span className="tabular-nums">
+            {goal.progress}% · {goal.counts.tasksDone}/{goal.counts.tasks} tasks
+          </span>
+          <span className="flex items-center gap-1">
+            {goal.targetDate ? shortDate(goal.targetDate) : titleCase(goal.horizon)}
+            <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />
+          </span>
+        </div>
+      </div>
+    </Link>
+  )
+}
+
+function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const create = useCreateGoal()
+  const toast = useToast()
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [category, setCategory] = useState('personal')
+  const [priority, setPriority] = useState('medium')
+  const [horizon, setHorizon] = useState('quarter')
+  const [targetDate, setTargetDate] = useState('')
+  const [successMetric, setSuccessMetric] = useState('')
+
+  const reset = () => {
+    setTitle('')
+    setDescription('')
+    setCategory('personal')
+    setPriority('medium')
+    setHorizon('quarter')
+    setTargetDate('')
+    setSuccessMetric('')
+  }
+
+  const submit = () => {
+    if (!title.trim()) return
+    create.mutate(
+      { title, description, category, priority, horizon, targetDate: targetDate || null, successMetric },
+      {
+        onSuccess: () => {
+          toast('Goal created')
+          reset()
+          onClose()
+        },
+        onError: (error) => toast(error instanceof Error ? error.message : 'Could not create the goal', 'danger'),
+      },
+    )
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="New goal"
+      description="A goal you write yourself skips the approval step. Add milestones and tasks on its page."
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={create.isPending} disabled={!title.trim()} onClick={submit}>
+            Create goal
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3.5">
+        <Field label="What do you want to reach?">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="e.g. Run a half marathon in October" autoFocus />
+        </Field>
+        <Field label="Why, and what does done look like?">
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={1_500} placeholder="The situation now, and the outcome you want." />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Category">
+            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {CATEGORIES.map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Priority">
+            <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
+              {['low', 'medium', 'high', 'critical'].map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Horizon">
+            <Select value={horizon} onChange={(e) => setHorizon(e.target.value)}>
+              {['week', 'month', 'quarter', 'year'].map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Target date">
+            <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="How will you know it worked?" hint="One measurable sentence. The agents use this to judge progress.">
+          <Input value={successMetric} onChange={(e) => setSuccessMetric(e.target.value)} maxLength={240} placeholder="e.g. Finish under 2h15 with no walking" />
+        </Field>
+      </div>
+    </Dialog>
+  )
+}

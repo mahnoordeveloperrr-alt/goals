@@ -1,0 +1,448 @@
+// The query and mapping layer between the routes/agents and D1. Everything is
+// scoped by owner_sub; nothing here trusts an id from the browser without it.
+
+import type {
+  Goal,
+  GoalCounts,
+  Habit,
+  Memory,
+  Message,
+  MessagePayload,
+  MessageRole,
+  Milestone,
+  Overview,
+  Profile,
+  Proposal,
+  Task,
+  Thread,
+} from '../shared/types'
+import { addDays, dayKey, startOfWeek, todayKey } from '../shared/dates'
+import { now } from './db'
+
+type Row = Record<string, unknown>
+
+const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : value == null ? fallback : String(value))
+const num = (value: unknown, fallback = 0): number => (value == null || Number.isNaN(Number(value)) ? fallback : Number(value))
+const nullableStr = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
+const nullableNum = (value: unknown): number | null => (value == null ? null : Number(value))
+
+export const PROPOSAL_STATUS = ['pending', 'approved', 'rejected'] as const
+
+function parsePayload(value: unknown): MessagePayload {
+  if (typeof value !== 'string' || !value) return null
+  try {
+    const parsed = JSON.parse(value) as MessagePayload
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export function mapGoal(row: Row): Goal {
+  const counts: GoalCounts = {
+    milestones: num(row.milestone_count),
+    milestonesDone: num(row.milestone_done),
+    tasks: num(row.task_count),
+    tasksDone: num(row.task_done),
+  }
+  const status = str(row.status, 'active') as Goal['status']
+  return {
+    id: str(row.id),
+    title: str(row.title),
+    description: str(row.description),
+    category: str(row.category, 'personal'),
+    status,
+    priority: str(row.priority, 'medium') as Goal['priority'],
+    horizon: str(row.horizon, 'quarter') as Goal['horizon'],
+    targetDate: nullableStr(row.target_date),
+    successMetric: str(row.success_metric),
+    progress: progressOf(status, counts),
+    createdAt: num(row.created_at),
+    updatedAt: num(row.updated_at),
+    counts,
+  }
+}
+
+/** Task progress leads; milestones carry 40% when the goal has both. */
+export function progressOf(status: string, counts: GoalCounts): number {
+  if (status === 'achieved') return 100
+  if (counts.tasks && counts.milestones) {
+    return Math.round((0.6 * counts.tasksDone) / counts.tasks * 100 + (0.4 * counts.milestonesDone) / counts.milestones * 100)
+  }
+  if (counts.tasks) return Math.round((counts.tasksDone / counts.tasks) * 100)
+  if (counts.milestones) return Math.round((counts.milestonesDone / counts.milestones) * 100)
+  return 0
+}
+
+export function mapMilestone(row: Row): Milestone {
+  return {
+    id: str(row.id),
+    goalId: str(row.goal_id),
+    title: str(row.title),
+    detail: str(row.detail),
+    dueDate: nullableStr(row.due_date),
+    status: str(row.status, 'todo') as Milestone['status'],
+    position: num(row.position),
+  }
+}
+
+export function mapTask(row: Row): Task {
+  return {
+    id: str(row.id),
+    goalId: nullableStr(row.goal_id),
+    milestoneId: nullableStr(row.milestone_id),
+    title: str(row.title),
+    detail: str(row.detail),
+    dueDate: nullableStr(row.due_date),
+    status: str(row.status, 'todo') as Task['status'],
+    priority: str(row.priority, 'medium') as Task['priority'],
+    estimateMinutes: nullableNum(row.estimate_minutes),
+    createdAt: num(row.created_at),
+    completedAt: nullableNum(row.completed_at),
+  }
+}
+
+export function mapMemory(row: Row): Memory {
+  return {
+    id: str(row.id),
+    kind: str(row.kind, 'fact') as Memory['kind'],
+    content: str(row.content),
+    confidence: str(row.confidence, 'confirmed') as Memory['confidence'],
+    createdAt: num(row.created_at),
+  }
+}
+
+export function mapThread(row: Row): Thread {
+  return {
+    id: str(row.id),
+    title: str(row.title),
+    createdAt: num(row.created_at),
+    updatedAt: num(row.updated_at),
+  }
+}
+
+export function mapMessage(row: Row): Message {
+  return {
+    id: str(row.id),
+    threadId: str(row.thread_id),
+    role: str(row.role, 'system') as MessageRole,
+    content: str(row.content),
+    payload: parsePayload(row.payload),
+    createdAt: num(row.created_at),
+  }
+}
+
+export function mapProposal(row: Row): Proposal {
+  let payload: Proposal['payload'] = null
+  if (typeof row.payload === 'string' && row.payload) {
+    try {
+      payload = JSON.parse(row.payload) as Proposal['payload']
+    } catch {
+      payload = null
+    }
+  }
+  return {
+    id: str(row.id),
+    threadId: str(row.thread_id),
+    title: str(row.title),
+    summary: str(row.summary),
+    rationale: str(row.rationale),
+    payload,
+    status: str(row.status, 'pending') as Proposal['status'],
+    createdAt: num(row.created_at),
+    decidedAt: nullableNum(row.decided_at),
+  }
+}
+
+const GOAL_SELECT = `SELECT g.*,
+  (SELECT COUNT(*) FROM milestones m WHERE m.owner_sub = g.owner_sub AND m.goal_id = g.id) AS milestone_count,
+  (SELECT COUNT(*) FROM milestones m WHERE m.owner_sub = g.owner_sub AND m.goal_id = g.id AND m.status = 'done') AS milestone_done,
+  (SELECT COUNT(*) FROM tasks t WHERE t.owner_sub = g.owner_sub AND t.goal_id = g.id) AS task_count,
+  (SELECT COUNT(*) FROM tasks t WHERE t.owner_sub = g.owner_sub AND t.goal_id = g.id AND t.status = 'done') AS task_done
+ FROM goals g`
+
+export async function listGoals(db: D1Database, owner: string, includeClosed = true): Promise<Goal[]> {
+  const rows = await db
+    .prepare(
+      `${GOAL_SELECT} WHERE g.owner_sub = ? ${includeClosed ? '' : `AND g.status IN ('active','paused')`}
+       ORDER BY CASE g.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'achieved' THEN 2 ELSE 3 END,
+                CASE g.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                COALESCE(g.target_date, '9999-12-31'), g.created_at DESC
+       LIMIT 200`,
+    )
+    .bind(owner)
+    .all()
+  return (rows.results as Row[]).map(mapGoal)
+}
+
+export async function getGoal(db: D1Database, owner: string, goalId: string): Promise<Goal | null> {
+  const row = await db.prepare(`${GOAL_SELECT} WHERE g.owner_sub = ? AND g.id = ?`).bind(owner, goalId).first<Row>()
+  return row ? mapGoal(row) : null
+}
+
+export async function listMilestones(db: D1Database, owner: string, goalId?: string): Promise<Milestone[]> {
+  const rows = goalId
+    ? await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? AND goal_id = ? ORDER BY position ASC, created_at ASC`).bind(owner, goalId).all()
+    : await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? ORDER BY due_date ASC LIMIT 400`).bind(owner).all()
+  return (rows.results as Row[]).map(mapMilestone)
+}
+
+export type TaskFilter = { goalId?: string; status?: string; from?: string; to?: string; limit?: number; openOnly?: boolean }
+
+export async function listTasks(db: D1Database, owner: string, filter: TaskFilter = {}): Promise<Task[]> {
+  const where: string[] = ['owner_sub = ?']
+  const binds: unknown[] = [owner]
+  if (filter.goalId) {
+    where.push('goal_id = ?')
+    binds.push(filter.goalId)
+  }
+  if (filter.status === 'open') where.push(`status != 'done'`)
+  else if (filter.status) {
+    where.push('status = ?')
+    binds.push(filter.status)
+  }
+  if (filter.openOnly) where.push(`status != 'done'`)
+  if (filter.from) {
+    where.push('due_date >= ?')
+    binds.push(filter.from)
+  }
+  if (filter.to) {
+    where.push('due_date <= ?')
+    binds.push(filter.to)
+  }
+  binds.push(Math.min(filter.limit ?? 300, 500))
+  const rows = await db
+    .prepare(
+      `SELECT * FROM tasks WHERE ${where.join(' AND ')}
+       ORDER BY CASE WHEN due_date IS NULL THEN 1 ELSE 0 END, due_date ASC,
+                CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
+                created_at ASC LIMIT ?`,
+    )
+    .bind(...binds)
+    .all()
+  return (rows.results as Row[]).map(mapTask)
+}
+
+export async function recomputeGoal(db: D1Database, owner: string, goalId: string | null): Promise<void> {
+  if (!goalId) return
+  const row = await db
+    .prepare(
+      `SELECT (SELECT COUNT(*) FROM tasks WHERE owner_sub = ? AND goal_id = ?) AS tasks,
+              (SELECT COUNT(*) FROM tasks WHERE owner_sub = ? AND goal_id = ? AND status = 'done') AS tasks_done,
+              (SELECT COUNT(*) FROM milestones WHERE owner_sub = ? AND goal_id = ?) AS milestones,
+              (SELECT COUNT(*) FROM milestones WHERE owner_sub = ? AND goal_id = ? AND status = 'done') AS milestones_done`,
+    )
+    .bind(owner, goalId, owner, goalId, owner, goalId, owner, goalId)
+    .first<Row>()
+  const counts: GoalCounts = {
+    tasks: num(row?.tasks),
+    tasksDone: num(row?.tasks_done),
+    milestones: num(row?.milestones),
+    milestonesDone: num(row?.milestones_done),
+  }
+  const goal = await db.prepare(`SELECT status FROM goals WHERE owner_sub = ? AND id = ?`).bind(owner, goalId).first<{ status: string }>()
+  if (!goal) return
+  await db
+    .prepare(`UPDATE goals SET progress = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`)
+    .bind(progressOf(goal.status, counts), now(), owner, goalId)
+    .run()
+}
+
+/** Habits with their last seven days and a consecutive-day streak. */
+export async function listHabits(db: D1Database, owner: string): Promise<Habit[]> {
+  const [habitRows, logRows] = await Promise.all([
+    db.prepare(`SELECT * FROM habits WHERE owner_sub = ? ORDER BY created_at ASC`).bind(owner).all(),
+    db.prepare(`SELECT habit_id, day FROM habit_logs WHERE owner_sub = ? AND day >= ?`).bind(owner, addDays(todayKey(), -120)).all(),
+  ])
+  const done = new Set((logRows.results as Row[]).map((r) => `${str(r.habit_id)}|${str(r.day)}`))
+  const today = todayKey()
+  return (habitRows.results as Row[]).map((row) => {
+    const habitId = str(row.id)
+    const last7 = Array.from({ length: 7 }, (_, i) => {
+      const day = addDays(today, i - 6)
+      return { day, done: done.has(`${habitId}|${day}`) }
+    })
+    let streak = 0
+    // A streak may still be alive if yesterday was ticked and today is not yet.
+    let cursor = done.has(`${habitId}|${today}`) ? today : addDays(today, -1)
+    while (done.has(`${habitId}|${cursor}`) && streak < 120) {
+      streak += 1
+      cursor = addDays(cursor, -1)
+    }
+    return {
+      id: habitId,
+      goalId: nullableStr(row.goal_id),
+      title: str(row.title),
+      cadence: str(row.cadence, 'daily'),
+      targetPerWeek: num(row.target_per_week, 7),
+      createdAt: num(row.created_at),
+      streak: done.has(`${habitId}|${today}`) ? streak : Math.max(0, streak),
+      last7,
+    }
+  })
+}
+
+export async function getProfile(db: D1Database, owner: string): Promise<Profile> {
+  const row = await db.prepare(`SELECT context, updated_at FROM profiles WHERE owner_sub = ?`).bind(owner).first<Row>()
+  return { context: str(row?.context), updatedAt: nullableNum(row?.updated_at) }
+}
+
+export async function listMemories(db: D1Database, owner: string, limit = 60): Promise<Memory[]> {
+  const rows = await db.prepare(`SELECT * FROM memories WHERE owner_sub = ? ORDER BY created_at DESC LIMIT ?`).bind(owner, limit).all()
+  return (rows.results as Row[]).map(mapMemory)
+}
+
+/**
+ * The Interpreter's view of the person: durable context, the goals that are
+ * still open, the next two weeks of work, and habit consistency. Rendered as
+ * text because that is what goes into the prompt; kept bounded so it is cheap.
+ */
+export async function buildContext(db: D1Database, owner: string): Promise<string> {
+  const today = todayKey()
+  const [profile, memories, goals, tasks, habits, pending] = await Promise.all([
+    getProfile(db, owner),
+    listMemories(db, owner, 40),
+    listGoals(db, owner, false),
+    listTasks(db, owner, { openOnly: true, limit: 80 }),
+    listHabits(db, owner),
+    db.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE owner_sub = ? AND status = 'pending'`).bind(owner).first<{ n: number }>(),
+  ])
+  const lines: string[] = [`Today is ${today}.`]
+  if (profile.context.trim()) lines.push(`Long-term context the person wrote:\n${profile.context.trim().slice(0, 1_500)}`)
+  if (memories.length) {
+    lines.push(
+      `What we already know (do not ask for these again):\n${memories
+        .slice(0, 30)
+        .map((m) => `- [${m.confidence}] ${m.kind}: ${m.content}`)
+        .join('\n')}`,
+    )
+  }
+  if (goals.length) {
+    const detail = await Promise.all(
+      goals.slice(0, 8).map(async (goal) => {
+        const milestones = await db
+          .prepare(`SELECT title, due_date FROM milestones WHERE owner_sub = ? AND goal_id = ? AND status != 'done' ORDER BY position LIMIT 2`)
+          .bind(owner, goal.id)
+          .all()
+        const next = (milestones.results as Row[]).map((r) => `${str(r.title)} (${str(r.due_date, 'no date')})`).join('; ')
+        return `- ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
+      }),
+    )
+    lines.push(`Open goals:\n${detail.join('\n')}`)
+  }
+  if (tasks.length) {
+    const groups = new Map<string, Task[]>()
+    for (const task of tasks) {
+      const key = task.goalId ?? 'unlinked'
+      groups.set(key, [...(groups.get(key) ?? []), task])
+    }
+    const titles = new Map(goals.map((g) => [g.id, g.title]))
+    const rendered = [...groups.entries()]
+      .slice(0, 6)
+      .map(([goalId, items]) => {
+        const head = goalId === 'unlinked' ? 'Unlinked work' : titles.get(goalId) ?? 'Goal'
+        const rows = items
+          .slice(0, 6)
+          .map((t) => `${t.title}${t.dueDate ? ` (due ${t.dueDate})` : ''}${t.status === 'doing' ? ' [in progress]' : ''}`)
+          .join('; ')
+        return `- ${head}: ${rows}`
+      })
+    lines.push(`Open work (next two weeks, ${tasks.filter((t) => t.dueDate && t.dueDate < today).length} overdue):\n${rendered.join('\n')}`)
+  }
+  if (habits.length) {
+    lines.push(
+      `Habits:\n${habits
+        .slice(0, 8)
+        .map((h) => `- ${h.title}: ${h.last7.filter((d) => d.done).length}/7 days, ${h.streak}-day streak`)
+        .join('\n')}`,
+    )
+  }
+  if (pending && Number(pending.n) > 0) lines.push(`${pending.n} plan proposal(s) are waiting for the person's approval.`)
+  return lines.join('\n\n')
+}
+
+/** The Strategist's view: goals with their dates and recent progress, no chat. */
+export async function buildPlanningContext(db: D1Database, owner: string): Promise<string> {
+  const goals = await listGoals(db, owner)
+  const today = todayKey()
+  if (!goals.length) return `Today is ${today}. The person has no goals in the workspace yet.`
+  const lines = [`Today is ${today}.`]
+  for (const goal of goals.slice(0, 10)) {
+    const tasks = await listTasks(db, owner, { goalId: goal.id, limit: 20 })
+    const open = tasks.filter((t) => t.status !== 'done')
+    const done = tasks.filter((t) => t.status === 'done')
+    lines.push(
+      [
+        `Goal: ${goal.title} (${goal.status}, ${goal.horizon}, ${goal.priority}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
+        goal.successMetric ? `Measure: ${goal.successMetric}` : '',
+        done.length ? `Done recently: ${done.slice(0, 4).map((t) => t.title).join('; ')}` : '',
+        open.length ? `Still open: ${open.slice(0, 6).map((t) => `${t.title}${t.dueDate ? ` (${t.dueDate})` : ''}`).join('; ')}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    )
+  }
+  return lines.join('\n\n')
+}
+
+export async function overview(db: D1Database, owner: string): Promise<Overview> {
+  const today = todayKey()
+  const weekStart = startOfWeek(today)
+  const weekEnd = addDays(weekStart, 6)
+  const [goals, habits, allTasks, trendRows, pending] = await Promise.all([
+    listGoals(db, owner, false),
+    listHabits(db, owner),
+    listTasks(db, owner, { limit: 500 }),
+    db.prepare(`SELECT completed_at FROM tasks WHERE owner_sub = ? AND completed_at >= ?`).bind(owner, Date.now() - 63 * 86_400_000).all(),
+    db.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE owner_sub = ? AND status = 'pending'`).bind(owner).first<{ n: number }>(),
+  ])
+  const open = allTasks.filter((t) => t.status !== 'done')
+  const done = allTasks.filter((t) => t.status === 'done')
+  const dueToday = open.filter((t) => t.dueDate === today)
+  const overdue = open.filter((t) => t.dueDate && t.dueDate < today)
+  const thisWeek = open.filter((t) => t.dueDate && t.dueDate >= weekStart && t.dueDate <= weekEnd)
+  const doneThisWeek = done.filter((t) => t.completedAt && dayKey(t.completedAt) >= weekStart)
+  // Task-level streak: consecutive days (ending today or yesterday) with at least one completed task.
+  const completedDays = new Set(done.filter((t) => t.completedAt).map((t) => dayKey(t.completedAt!)))
+  let taskStreak = 0
+  let cursor = completedDays.has(today) ? today : addDays(today, -1)
+  while (completedDays.has(cursor) && taskStreak < 365) {
+    taskStreak += 1
+    cursor = addDays(cursor, -1)
+  }
+
+  const buckets = new Map<string, number>()
+  for (let i = 7; i >= 0; i -= 1) buckets.set(addDays(weekStart, -7 * i), 0)
+  for (const row of trendRows.results as Row[]) {
+    const when = nullableNum(row.completed_at)
+    if (!when) continue
+    const key = startOfWeek(dayKey(when))
+    if (buckets.has(key)) buckets.set(key, (buckets.get(key) ?? 0) + 1)
+  }
+
+  const categories = new Map<string, number>()
+  for (const goal of goals) categories.set(goal.category || 'personal', (categories.get(goal.category || 'personal') ?? 0) + 1)
+
+  return {
+    stats: {
+      activeGoals: goals.filter((g) => g.status === 'active').length,
+      openTasks: open.length,
+      dueToday: dueToday.length,
+      overdue: overdue.length,
+      doneThisWeek: doneThisWeek.length,
+      weekTasksTotal: thisWeek.length + doneThisWeek.length,
+      taskStreak,
+      completion: allTasks.length ? Math.round((done.length / allTasks.length) * 100) : 0,
+      bestStreak: habits.reduce((best, h) => Math.max(best, h.streak), 0),
+      habitsDoneToday: habits.filter((h) => h.last7[6]?.done).length,
+      habitsTotal: habits.length,
+      pendingProposals: Number(pending?.n ?? 0),
+    },
+    goals,
+    today: [...overdue, ...dueToday].slice(0, 12),
+    week: thisWeek.slice(0, 20),
+    habits,
+    trend: [...buckets.entries()].map(([key, count]) => ({ label: key, done: count })),
+    categories: [...categories.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+  }
+}
