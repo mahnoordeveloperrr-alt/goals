@@ -264,7 +264,7 @@ function AgentRow({ n, role, copy, agent }: { n: string; role: string; copy: str
   return (
     <div className="rounded-tile border border-line px-3 py-2">
       <dt className="flex items-center gap-1.5 text-[12px] font-medium">
-        <span className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">{n}</span>
+        <span className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">{n}</span>
         {role}
         {agent && (
           <span className="ml-auto flex min-w-0 items-center gap-1.5">

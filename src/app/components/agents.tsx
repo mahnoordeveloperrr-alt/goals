@@ -19,7 +19,7 @@ export function BriefCard({ brief }: { brief: Brief }) {
   return (
     <div className="rounded-card border border-line bg-surface/70 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="grid size-5 place-items-center rounded-[6px] bg-fg text-[10px] font-bold text-white">1</span>
+        <span className="grid size-5 place-items-center rounded-[6px] bg-fg text-[10px] font-bold text-bg">1</span>
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Interpreter → Strategist</span>
         <span className="ml-auto flex items-center gap-1.5">
           <Badge tone="neutral">{brief.priority}</Badge>
@@ -89,7 +89,7 @@ export function StrategyCard({ strategy }: { strategy: Strategy }) {
   return (
     <div className="rounded-card border border-line bg-surface-2/45 p-4">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="grid size-5 place-items-center rounded-[6px] bg-fg text-[10px] font-bold text-white">2</span>
+        <span className="grid size-5 place-items-center rounded-[6px] bg-fg text-[10px] font-bold text-bg">2</span>
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Strategist · internal memo</span>
         <span className="ml-auto text-[11px] text-faint">{Math.round(strategy.confidence * 100)}% confidence</span>
       </div>
@@ -319,7 +319,7 @@ export function StageLine({ stage }: { stage: 'understanding' | 'strategizing' |
   const done = stage !== 'understanding'
   return (
     <div className="flex gap-3">
-      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[9px] bg-fg text-[10px] font-bold text-white">1</span>
+      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[9px] bg-fg text-[10px] font-bold text-bg">1</span>
       <div className="min-w-0">
         <p className="text-[13px] text-muted">{copy}</p>
         <div className="mt-2 flex items-center gap-2">

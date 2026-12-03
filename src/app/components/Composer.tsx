@@ -174,7 +174,7 @@ export function Composer({
                 type="button"
                 onClick={() => removeAttachment(i)}
                 aria-label={`Remove ${a.name}`}
-                className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-fg text-white shadow-card opacity-0 transition-opacity group-hover:opacity-100"
+                className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-fg text-bg shadow-card opacity-0 transition-opacity group-hover:opacity-100"
               >
                 <X className="size-3" />
               </button>
@@ -223,7 +223,7 @@ export function Composer({
               aria-label={listening ? 'Stop listening' : 'Start voice input'}
               className={cx(
                 'grid size-8 place-items-center rounded-full transition-colors disabled:opacity-30',
-                listening ? 'bg-danger text-white' : 'text-faint hover:bg-surface-2 hover:text-fg',
+                listening ? 'bg-danger text-bg' : 'text-faint hover:bg-surface-2 hover:text-fg',
               )}
             >
               {listening ? <Square className="size-3.5" /> : <Mic className="size-4" />}
@@ -243,7 +243,7 @@ export function Composer({
             onClick={onSend}
             disabled={!canSend}
             aria-label="Send"
-            className="grid size-8 place-items-center rounded-full bg-fg text-white transition-[opacity,transform] active:scale-95 disabled:opacity-25"
+            className="grid size-8 place-items-center rounded-full bg-fg text-bg transition-[opacity,transform] active:scale-95 disabled:opacity-25"
           >
             <ArrowUp className="size-4" />
           </button>

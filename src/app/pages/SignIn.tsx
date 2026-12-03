@@ -29,7 +29,7 @@ export function SignIn() {
           </p>
           <a
             href={`/auth/freebuff/signin?returnTo=${returnTo}`}
-            className="mt-8 inline-flex h-12 items-center gap-2 rounded-control bg-fg px-5 text-[15px] font-medium text-white transition-colors hover:bg-[#2e2c27]"
+            className="mt-8 inline-flex h-12 items-center gap-2 rounded-control bg-fg px-5 text-[15px] font-medium text-bg transition-colors hover:opacity-90"
           >
             <span className="grid size-5 place-items-center rounded-[6px] bg-white text-[11px] font-bold text-fg">F</span>
             Sign in with Freebuff
@@ -58,7 +58,7 @@ export function SignIn() {
             </div>
             <div className="rounded-tile border border-line bg-surface p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-faint">
-                <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">1</span>
+                <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">1</span>
                 Brief → {STRATEGIST.name}
               </p>
               <p className="mt-1.5 text-[12px] font-medium">Land a product role within 8 months</p>
@@ -77,14 +77,14 @@ export function SignIn() {
             </div>
             <div className="rounded-tile border border-line bg-surface-2/40 p-3">
               <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-faint">
-                <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">2</span>
+                <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">2</span>
                 Plan · 4 milestones · 14 tasks
               </p>
               <p className="mt-1.5 text-[12px] leading-relaxed text-muted">Three public teardowns first, then interviews. 5h 30m a week. Risk: portfolio work crowds out applications.</p>
             </div>
             <div className="flex items-center gap-2 rounded-tile border border-accent/30 bg-accent-soft px-3 py-2 text-[11.5px] text-accent">
               <span className="flex-1">Waiting for your approval</span>
-              <span className="rounded-[7px] bg-accent px-2 py-1 text-[10.5px] font-semibold text-white">Approve</span>
+              <span className="rounded-[7px] bg-accent px-2 py-1 text-[10.5px] font-semibold text-bg">Approve</span>
             </div>
           </div>
           <div className="mt-4 space-y-2 border-t border-line pt-3">

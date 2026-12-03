@@ -50,7 +50,7 @@ const NAV = [
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
   return (
     <span
-      className={cx('grid shrink-0 place-items-center rounded-[9px] bg-fg text-white', className)}
+      className={cx('grid shrink-0 place-items-center rounded-[9px] bg-fg text-bg', className)}
       style={{ width: size, height: size }}
       aria-hidden
     >
@@ -187,7 +187,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
             <item.icon className="size-4 shrink-0" />
             <span className="flex-1">{item.label}</span>
             {item.to === '/' && pending > 0 && (
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white">{pending}</span>
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-bg">{pending}</span>
             )}
           </NavLink>
         ))}
@@ -197,15 +197,15 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">The loop</p>
         <div className="mt-2 space-y-1.5 text-[11.5px] leading-snug text-muted">
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">1</span>
+            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">1</span>
             {INTERPRETER.name} understands you
           </p>
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">2</span>
+            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">2</span>
             {STRATEGIST.name} builds the plan
           </p>
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-accent text-[9px] font-bold text-white">✓</span>
+            <span className="grid size-4 place-items-center rounded-[5px] bg-accent text-[9px] font-bold text-bg">✓</span>
             You approve what changes
           </p>
         </div>

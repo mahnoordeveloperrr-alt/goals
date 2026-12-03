@@ -195,7 +195,7 @@ function Milestones({ goalId, items }: { goalId: string; items: Milestone[] }) {
               onClick={() => update.mutate({ goalId, id: milestone.id, patch: { status: milestone.status === 'done' ? 'todo' : 'done' } })}
               className={cx(
                 'mt-0.5 grid size-4 shrink-0 place-items-center rounded-[6px] border transition-colors',
-                milestone.status === 'done' ? 'border-success bg-success text-white' : 'border-line-strong bg-surface hover:border-fg/40',
+                milestone.status === 'done' ? 'border-success bg-success text-bg' : 'border-line-strong bg-surface hover:border-fg/40',
               )}
             >
               {milestone.status === 'done' && <Check className="size-3" />}
@@ -322,7 +322,7 @@ export function TaskRow({ task, milestone, onToggle, onDelete, hideDate }: { tas
         onClick={onToggle}
         className={cx(
           'mt-0.5 grid size-4 shrink-0 place-items-center rounded-[6px] border transition-colors',
-          finished ? 'border-success bg-success text-white' : 'border-line-strong bg-surface hover:border-fg/40',
+          finished ? 'border-success bg-success text-bg' : 'border-line-strong bg-surface hover:border-fg/40',
         )}
       >
         {finished && <Check className="size-3" />}

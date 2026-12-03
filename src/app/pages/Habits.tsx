@@ -106,7 +106,7 @@ function HabitCard({ habit }: { habit: Habit }) {
                 onClick={() => toggle.mutate({ id: habit.id, day: entry.day })}
                 className={cx(
                   'flex w-8 flex-col items-center gap-1 rounded-tile border py-1.5 transition-colors',
-                  entry.done ? 'border-success/40 bg-success text-white' : 'border-line bg-surface hover:border-line-strong',
+                  entry.done ? 'border-success/40 bg-success text-bg' : 'border-line bg-surface hover:border-line-strong',
                   entry.day === today && !entry.done && 'border-accent/40',
                 )}
               >

@@ -335,7 +335,7 @@ function MessageItem({ message }: { message: Message }) {
   if (message.role === 'strategist') return <StrategyCard strategy={{ assessment: message.content, approach: [], goal: null, milestones: [], tasks: [], risks: [], questions: [], recommendations: [], confidence: 0.5 }} />
   return (
     <div className="flex gap-3">
-      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[9px] bg-fg text-[10px] font-bold text-white">1</span>
+      <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[9px] bg-fg text-[10px] font-bold text-bg">1</span>
       <div className="min-w-0 flex-1">
         <p className="mb-1 flex items-center gap-2 text-[11px] font-medium text-faint">
           {INTERPRETER.name}
@@ -492,7 +492,7 @@ function AgentPanel({ brief, strategy }: { brief: Brief | null; strategy: Strate
               ].map(([name, copy], index) => (
                 <li key={name} className="rounded-tile border border-line bg-surface px-3 py-2.5">
                   <p className="flex items-center gap-1.5 text-[12px] font-semibold">
-                    <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-white">{index + 1}</span>
+                    <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">{index + 1}</span>
                     {name}
                   </p>
                   <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{copy}</p>
