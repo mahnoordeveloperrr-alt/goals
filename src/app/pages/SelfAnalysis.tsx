@@ -1,9 +1,10 @@
-import { AlertTriangle, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react'
+import { AlertTriangle, Plus, RefreshCw, Repeat, Sparkles, Trash2, TrendingUp } from 'lucide-react'
+import { useState } from 'react'
 
 import type { AnalysisItem, BlockerItem } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, EmptyState } from '../components/ui'
-import { ApiError, useClearSelfAnalysis, useRunSelfAnalysis, useSelfAnalysis } from '../lib/api'
+import { Badge, Button, Card, EmptyState, Field, Input, Select } from '../components/ui'
+import { ApiError, useClearSelfAnalysis, useCreateHabit, useDeleteHabit, useHabits, useRunSelfAnalysis, useSelfAnalysis } from '../lib/api'
 
 function ItemList({ items }: { items: AnalysisItem[] }) {
   if (!items.length) return <p className="text-[12.5px] text-faint">Nothing stood out here yet.</p>
@@ -48,6 +49,97 @@ function BlockerList({ items }: { items: BlockerItem[] }) {
         </li>
       ))}
     </ol>
+  )
+}
+
+function HabitBuilder() {
+  const { data, isLoading } = useHabits()
+  const create = useCreateHabit()
+  const remove = useDeleteHabit()
+  const [title, setTitle] = useState('')
+  const [cadence, setCadence] = useState('daily')
+  const [target, setTarget] = useState('7')
+  const items = data?.items ?? []
+  const failure = create.error instanceof ApiError ? create.error.message : create.error ? 'Could not add the habit.' : null
+
+  const submit = () => {
+    if (!title.trim()) return
+    create.mutate(
+      { title, cadence, targetPerWeek: Number(target) },
+      { onSuccess: () => setTitle('') },
+    )
+  }
+
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+        <Repeat className="size-4 text-accent" /> Habits you want to build
+      </h2>
+      <p className="mt-1 text-[11.5px] text-faint">
+        The repeatable actions behind your goals. Add one here and tick it on the Habits page; both read the same list.
+      </p>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+        <Field label="What will you do?">
+          <Input
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && submit()}
+            maxLength={120}
+            placeholder="e.g. 20 minutes of focused reading"
+          />
+        </Field>
+        <Field label="Cadence">
+          <Select
+            value={cadence}
+            onChange={(e) => {
+              setCadence(e.target.value)
+              setTarget(e.target.value === 'daily' ? '7' : '3')
+            }}
+          >
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+          </Select>
+        </Field>
+        <Field label="Per week">
+          <Input type="number" min={1} max={7} value={target} onChange={(e) => setTarget(e.target.value)} className="w-20" />
+        </Field>
+        <Button variant="primary" loading={create.isPending} disabled={!title.trim()} onClick={submit}>
+          <Plus />
+          Add
+        </Button>
+      </div>
+
+      {failure && <p className="mt-2 text-[12px] text-danger">{failure}</p>}
+
+      {isLoading ? (
+        <div className="mt-3 h-12 animate-pulse rounded-tile bg-surface-2/60" />
+      ) : items.length === 0 ? (
+        <p className="mt-3 text-[12.5px] text-faint">
+          Nothing here yet. Start with the smallest version of the behaviour you want, not the ideal one.
+        </p>
+      ) : (
+        <ul className="mt-3 space-y-1.5">
+          {items.map((habit) => (
+            <li key={habit.id} className="flex items-center gap-2 rounded-tile border border-line px-2.5 py-2">
+              <span className="min-w-0 flex-1 text-[12.5px] font-medium">{habit.title}</span>
+              <span className="shrink-0 text-[11px] capitalize text-faint">
+                {habit.cadence} · {habit.targetPerWeek}/week
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Remove ${habit.title}`}
+                title="Remove"
+                onClick={() => remove.mutate(habit.id)}
+              >
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }
 
@@ -113,6 +205,9 @@ export function SelfAnalysisPage() {
             }
           />
           {failure && <p className="mt-3 text-center text-[12px] text-faint">Your memory and goals are untouched.</p>}
+          <div className="mt-4">
+            <HabitBuilder />
+          </div>
         </PageBody>
       </>
     )
@@ -172,6 +267,10 @@ export function SelfAnalysisPage() {
             <p className="mt-1 text-[11.5px] text-faint">Things you do that keep a goal open.</p>
             <BlockerList items={analysis.blockers} />
           </Card>
+        </div>
+
+        <div className="mt-4">
+          <HabitBuilder />
         </div>
       </PageBody>
     </>
