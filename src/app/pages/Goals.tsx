@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
-import type { Goal } from '../../shared/types'
+import type { Goal, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals } from '../lib/api'
@@ -11,6 +11,16 @@ import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, titleCase } from '../lib/forma
 import { cx } from '../lib/cx'
 
 type Filter = 'active' | 'paused' | 'achieved' | 'archived' | 'all'
+
+// Dark bands for the priority groups: same in both themes, so the order of
+// importance reads before any card does.
+const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low']
+const PRIORITY_GROUP: Record<Priority, { label: string; band: string; dot: string }> = {
+  critical: { label: 'Critical', band: 'bg-[#3b1013] text-[#ffc4b8]', dot: 'bg-[#ff6b57]' },
+  high: { label: 'High', band: 'bg-[#38230a] text-[#f7ce87]', dot: 'bg-[#f0a94a]' },
+  medium: { label: 'Medium', band: 'bg-[#1e2530] text-[#bdd1e7]', dot: 'bg-[#7fa6cc]' },
+  low: { label: 'Low', band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' },
+}
 
 export function Goals() {
   const { data, isLoading } = useGoals()
@@ -79,10 +89,28 @@ export function Goals() {
             }
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((goal) => (
-              <GoalCard key={goal.id} goal={goal} />
-            ))}
+          <div className="space-y-5">
+            {Array.from(new Set([...PRIORITY_ORDER, ...filtered.map((goal) => goal.priority)])).map((priority) => {
+              const group = filtered.filter((goal) => goal.priority === priority)
+              if (!group.length) return null
+              const tone = PRIORITY_GROUP[priority] ?? { label: titleCase(priority), band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' }
+              return (
+                <section key={priority}>
+                  <h2 className={cx('flex items-center gap-2 rounded-tile px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]', tone.band)}>
+                    <span className={cx('size-1.5 rounded-full', tone.dot)} />
+                    {tone.label}
+                    <span className="ml-auto rounded-full bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums tracking-normal">
+                      {group.length}
+                    </span>
+                  </h2>
+                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {group.map((goal) => (
+                      <GoalCard key={goal.id} goal={goal} />
+                    ))}
+                  </div>
+                </section>
+              )
+            })}
           </div>
         )}
       </PageBody>
