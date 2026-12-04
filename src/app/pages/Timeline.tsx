@@ -14,6 +14,15 @@ function rangeStart(): string {
   return addDays(startOfWeek(todayKey()), -14) // 2 weeks before this week
 }
 
+type Item = {
+  kind: 'milestone' | 'task'
+  id: string
+  title: string
+  date: string
+  status: string
+  goalId: string
+}
+
 export function TimelinePage() {
   const { data, isLoading } = useTimeline()
   const update = useUpdateTask()
@@ -30,18 +39,38 @@ export function TimelinePage() {
   const visibleGoals = selectedGoal ? goals.filter((g) => g.id === selectedGoal) : goals
 
   const weeks = useMemo(() => {
-    const out: { key: string; label: string; start: string; end: string }[] = []
+    const out: { key: string; label: string; start: string; end: string; index: number }[] = []
     let cursor = start
     for (let i = 0; i < WEEKS; i++) {
       const wStart = cursor
       const wEnd = addDays(cursor, 6)
-      out.push({ key: wStart, label: weekLabel(wStart), start: wStart, end: wEnd })
+      out.push({ key: wStart, label: weekLabel(wStart), start: wStart, end: wEnd, index: i })
       cursor = addDays(cursor, 7)
     }
     return out
   }, [start])
 
   const today = todayKey()
+  const todayWeekIndex = weeks.findIndex((w) => w.start <= today && today <= w.end)
+
+  const itemsByGoalWeek = useMemo(() => {
+    const map = new Map<string, Map<number, Item[]>>()
+    const allItems: Item[] = [
+      ...milestones.map((m) => ({ kind: 'milestone' as const, id: m.id, title: m.title, date: m.dueDate!, status: m.status, goalId: m.goalId })),
+      ...tasks.map((t) => ({ kind: 'task' as const, id: t.id, title: t.title, date: t.dueDate!, status: t.status, goalId: t.goalId! })),
+    ].filter((it) => !!it.date && !!it.goalId)
+
+    for (const item of allItems) {
+      const dayOffset = Math.round((parseDay(item.date).getTime() - parseDay(start).getTime()) / 86_400_000)
+      if (dayOffset < 0 || dayOffset >= WEEKS * 7) continue
+      const weekIndex = Math.floor(dayOffset / 7)
+      if (!map.has(item.goalId)) map.set(item.goalId, new Map())
+      const gm = map.get(item.goalId)!
+      if (!gm.has(weekIndex)) gm.set(weekIndex, [])
+      gm.get(weekIndex)!.push(item)
+    }
+    return map
+  }, [milestones, tasks, start])
 
   if (isLoading) {
     return (
@@ -69,11 +98,16 @@ export function TimelinePage() {
     )
   }
 
+  const unscheduled = [
+    ...milestones.filter((m) => !m.dueDate && visibleGoals.some((g) => g.id === m.goalId)).map((m) => ({ kind: 'milestone' as const, m })),
+    ...tasks.filter((t) => !t.dueDate && t.status !== 'done' && visibleGoals.some((g) => g.id === t.goalId)).map((t) => ({ kind: 'task' as const, t })),
+  ]
+
   return (
     <>
       <PageHeader
         title="Timeline"
-        description="Every goal's milestones and tasks on one shared timeline. Scroll horizontally to move through time."
+        description="A week-by-week view of every goal's milestones and tasks. Click a task to mark it done."
         actions={
           <>
             <div className="flex items-center gap-1">
@@ -120,24 +154,25 @@ export function TimelinePage() {
         </div>
 
         <div className="overflow-x-auto rounded-card border border-line bg-surface shadow-card">
-          <div className="min-w-[900px]">
+          <div className="min-w-[980px]">
             {/* Week header */}
             <div className="flex border-b border-line bg-surface-2/50">
-              <div className="w-[200px] shrink-0 border-r border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">
+              <div className="w-[180px] shrink-0 border-r border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">
                 Goal
               </div>
               <div className="flex flex-1">
                 {weeks.map((w) => {
-                  const isToday = w.start <= today && today <= w.end
+                  const isToday = w.index === todayWeekIndex
                   return (
                     <div
                       key={w.key}
                       className={cx(
-                        'flex-1 border-r border-line px-1 py-2 text-center text-[10px] font-medium',
+                        'flex-1 border-r border-line px-1 py-2 text-center text-[10px] font-medium leading-tight',
                         isToday ? 'bg-accent-soft text-accent' : 'text-faint',
                       )}
                     >
-                      {w.label}
+                      <div>{w.label.split(' – ')[0]}</div>
+                      <div className="text-[9px] opacity-70">{w.label.split(' – ')[1]}</div>
                     </div>
                   )
                 })}
@@ -146,15 +181,10 @@ export function TimelinePage() {
 
             {/* Goal rows */}
             {visibleGoals.map((goal) => {
-              const gMilestones = milestones.filter((m) => m.goalId === goal.id)
-              const gTasks = tasks.filter((t) => t.goalId === goal.id)
-              const items = [
-                ...gMilestones.map((m) => ({ kind: 'milestone' as const, id: m.id, title: m.title, date: m.dueDate, status: m.status, goal })),
-                ...gTasks.map((t) => ({ kind: 'task' as const, id: t.id, title: t.title, date: t.dueDate, status: t.status, goal })),
-              ]
+              const gm = itemsByGoalWeek.get(goal.id)
               return (
                 <div key={goal.id} className="flex border-b border-line last:border-b-0">
-                  <div className="w-[200px] shrink-0 border-r border-line px-3 py-3">
+                  <div className="w-[180px] shrink-0 border-r border-line px-3 py-2.5">
                     <Link to={`/goals/${goal.id}`} className="group block">
                       <p className="truncate text-[12.5px] font-medium group-hover:text-accent">{goal.title}</p>
                       <p className="mt-0.5 text-[10.5px] text-faint">
@@ -162,56 +192,54 @@ export function TimelinePage() {
                       </p>
                     </Link>
                   </div>
-                  <div className="relative flex flex-1" style={{ minHeight: 56 }}>
-                    {/* Week grid lines */}
-                    {weeks.map((w) => (
-                      <div key={w.key} className="flex-1 border-r border-line/40" />
-                    ))}
-                    {/* Today marker */}
-                    {weeks.some((w) => w.start <= today && today <= w.end) && (
-                      <div
-                        className="absolute top-0 bottom-0 w-px bg-accent/60"
-                        style={{
-                          left: `${((parseDay(today).getTime() - parseDay(start).getTime()) / (WEEKS * 7 * 86_400_000)) * 100}%`,
-                        }}
-                      />
-                    )}
-                    {/* Items */}
-                    {items.map((item) => {
-                      if (!item.date) return null
-                      const dayOffset = Math.round((parseDay(item.date).getTime() - parseDay(start).getTime()) / 86_400_000)
-                      if (dayOffset < 0 || dayOffset >= WEEKS * 7) return null
-                      const leftPct = (dayOffset / (WEEKS * 7)) * 100
-                      const done = item.status === 'done'
+                  <div className="flex flex-1">
+                    {weeks.map((w) => {
+                      const cellItems = gm?.get(w.index) ?? []
+                      const isToday = w.index === todayWeekIndex
                       return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          title={`${item.title} · ${shortDate(item.date)}`}
-                          onClick={() => {
-                            if (item.kind === 'task') {
-                              update.mutate(
-                                { id: item.id, patch: { status: done ? 'todo' : 'done' } },
-                                {
-                                  onSuccess: () => toast(done ? 'Reopened' : 'Done'),
-                                  onError: () => toast('Could not update', 'danger'),
-                                },
-                              )
-                            }
-                          }}
+                        <div
+                          key={w.key}
                           className={cx(
-                            'absolute top-1/2 -translate-y-1/2 flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[10px] font-medium transition-transform hover:scale-105',
-                            item.kind === 'milestone'
-                              ? 'bg-accent-soft text-accent'
-                              : done
-                                ? 'bg-success-soft text-success line-through'
-                                : 'bg-surface-2 text-fg',
+                            'flex-1 border-r border-line/40 p-1',
+                            isToday && 'bg-accent-soft/30',
                           )}
-                          style={{ left: `${leftPct}%`, maxWidth: 140 }}
+                          style={{ minHeight: 52 }}
                         >
-                          {item.kind === 'milestone' ? <Diamond className="size-2.5 shrink-0" /> : <span className="size-1.5 shrink-0 rounded-full bg-current" />}
-                          <span className="truncate">{item.title}</span>
-                        </button>
+                          <div className="flex flex-col gap-1">
+                            {cellItems.map((item) => {
+                              const done = item.status === 'done'
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  title={`${item.title} · ${shortDate(item.date)}`}
+                                  onClick={() => {
+                                    if (item.kind === 'task') {
+                                      update.mutate(
+                                        { id: item.id, patch: { status: done ? 'todo' : 'done' } },
+                                        {
+                                          onSuccess: () => toast(done ? 'Reopened' : 'Done'),
+                                          onError: () => toast('Could not update', 'danger'),
+                                        },
+                                      )
+                                    }
+                                  }}
+                                  className={cx(
+                                    'flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-left text-[10px] font-medium transition-colors',
+                                    item.kind === 'milestone'
+                                      ? 'bg-accent-soft text-accent'
+                                      : done
+                                        ? 'bg-success-soft text-success line-through'
+                                        : 'bg-surface-2 text-fg hover:bg-surface-3',
+                                  )}
+                                >
+                                  {item.kind === 'milestone' ? <Diamond className="size-2.5 shrink-0" /> : <span className="size-1.5 shrink-0 rounded-full bg-current" />}
+                                  <span className="truncate">{item.title}</span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
                       )
                     })}
                   </div>
@@ -220,29 +248,22 @@ export function TimelinePage() {
             })}
 
             {/* Unscheduled items */}
-            {(() => {
-              const unscheduled = [
-                ...milestones.filter((m) => !m.dueDate && visibleGoals.some((g) => g.id === m.goalId)).map((m) => ({ kind: 'milestone' as const, m })),
-                ...tasks.filter((t) => !t.dueDate && t.status !== 'done' && visibleGoals.some((g) => g.id === t.goalId)).map((t) => ({ kind: 'task' as const, t })),
-              ]
-              if (unscheduled.length === 0) return null
-              return (
-                <div className="border-t border-dashed border-line bg-surface-2/30 px-3 py-3">
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">No date assigned</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {unscheduled.map((u) => {
-                      const item = u.kind === 'milestone' ? u.m : (u as { t: { id: string; title: string } }).t
-                      const title = item.title
-                      return (
-                        <span key={item.id} className="rounded-[6px] bg-surface px-2 py-1 text-[10.5px] text-muted shadow-card">
-                          {title}
-                        </span>
-                      )
-                    })}
-                  </div>
+            {unscheduled.length > 0 && (
+              <div className="border-t border-dashed border-line bg-surface-2/30 px-3 py-3">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">No date assigned</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {unscheduled.map((u) => {
+                    const item = u.kind === 'milestone' ? u.m : (u as { t: { id: string; title: string } }).t
+                    const title = item.title
+                    return (
+                      <span key={item.id} className="rounded-[6px] bg-surface px-2 py-1 text-[10.5px] text-muted shadow-card">
+                        {title}
+                      </span>
+                    )
+                  })}
                 </div>
-              )
-            })()}
+              </div>
+            )}
           </div>
         </div>
       </PageBody>
