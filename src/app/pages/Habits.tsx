@@ -1,11 +1,20 @@
-import { Flame, Plus, Repeat, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Flame, Pencil, Plus, Repeat, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { todayKey, WEEKDAYS, parseDay } from '../../shared/dates'
-import type { Habit } from '../../shared/types'
+import type { Habit, HabitStep } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, useToast } from '../components/ui'
-import { useCreateHabit, useDeleteHabit, useHabits, useToggleHabit } from '../lib/api'
+import {
+  useAddHabitStep,
+  useCreateHabit,
+  useDeleteHabit,
+  useDeleteHabitStep,
+  useDraftHabitRoadmap,
+  useHabits,
+  useToggleHabit,
+  useUpdateHabitStep,
+} from '../lib/api'
 import { cx } from '../lib/cx'
 
 export function Habits() {
@@ -68,6 +77,10 @@ function HabitCard({ habit }: { habit: Habit }) {
   const [confirm, setConfirm] = useState(false)
   const weekly = habit.last7.filter((day) => day.done).length
   const today = todayKey()
+  const [open, setOpen] = useState(false)
+  const steps = habit.steps
+  const doneCount = steps.filter((step) => step.done).length
+  const next = steps.find((step) => !step.done)
 
   return (
     <Card className="p-4">
@@ -124,6 +137,21 @@ function HabitCard({ habit }: { habit: Habit }) {
           </p>
         </div>
       </div>
+      <div className="mt-3 border-t border-line pt-3">
+        <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex w-full items-center gap-2 text-left">
+          <Repeat className="size-3.5 text-accent" />
+          <span className="text-[12.5px] font-medium">Roadmap</span>
+          <span className="min-w-0 truncate text-[11.5px] text-faint">
+            {steps.length === 0
+              ? 'not built yet'
+              : next
+                ? `level ${doneCount + 1} of ${steps.length} · next: ${next.title}`
+                : `${steps.length} of ${steps.length} · complete`}
+          </span>
+          <ChevronDown className={cx('ml-auto size-3.5 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+        </button>
+        {open && <HabitRoadmap habit={habit} />}
+      </div>
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}
@@ -133,6 +161,144 @@ function HabitCard({ habit }: { habit: Habit }) {
         onConfirm={() => remove.mutate(habit.id, { onSuccess: () => setConfirm(false) })}
       />
     </Card>
+  )
+}
+
+function HabitRoadmap({ habit }: { habit: Habit }) {
+  const add = useAddHabitStep()
+  const update = useUpdateHabitStep()
+  const remove = useDeleteHabitStep()
+  const draftRoadmap = useDraftHabitRoadmap()
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDetail, setEditDetail] = useState('')
+  const steps = habit.steps
+  const next = steps.find((step) => !step.done)
+  const error = [draftRoadmap.error, add.error, update.error, remove.error].find((value) => value instanceof Error) as Error | undefined
+
+  const startEdit = (step: HabitStep) => {
+    setEditing(step.id)
+    setEditTitle(step.title)
+    setEditDetail(step.detail)
+  }
+
+  const submit = () => {
+    if (!draft.trim()) return
+    add.mutate({ habitId: habit.id, title: draft }, { onSuccess: () => setDraft('') })
+  }
+
+  return (
+    <div className="mt-3 space-y-2">
+      {steps.length === 0 ? (
+        <div className="rounded-tile border border-line bg-surface-2/40 p-3">
+          <p className="text-[12px] leading-relaxed text-muted">
+            No roadmap yet. A good one starts smaller than the habit and adds one thing at a time, so you can see which level you are on.
+          </p>
+          <Button className="mt-2" size="sm" variant="primary" loading={draftRoadmap.isPending} onClick={() => draftRoadmap.mutate(habit.id)}>
+            <Sparkles />
+            {draftRoadmap.isPending ? 'Drafting…' : 'Draft a roadmap'}
+          </Button>
+        </div>
+      ) : (
+        <ol className="space-y-1.5">
+          {steps.map((step, index) => {
+            const isNext = step.id === next?.id
+            return (
+              <li
+                key={step.id}
+                className={cx('rounded-tile border px-2.5 py-2', isNext ? 'border-accent/45 bg-accent-soft/40' : 'border-line')}
+              >
+                <div className="flex items-start gap-2">
+                  <button
+                    type="button"
+                    aria-label={step.done ? `Mark level ${index + 1} as not done` : `Mark level ${index + 1} as done`}
+                    aria-pressed={step.done}
+                    onClick={() => update.mutate({ habitId: habit.id, stepId: step.id, patch: { done: !step.done } })}
+                    className={cx(
+                      'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-semibold transition-colors',
+                      step.done ? 'border-success bg-success text-bg' : 'border-line-strong text-faint hover:border-fg/40',
+                    )}
+                  >
+                    {step.done ? <Check className="size-3" /> : index + 1}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    {editing === step.id ? (
+                      <div className="space-y-1.5">
+                        <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={120} aria-label="Level title" />
+                        <Input
+                          value={editDetail}
+                          onChange={(e) => setEditDetail(e.target.value)}
+                          maxLength={400}
+                          placeholder="What exactly do you do at this level?"
+                          aria-label="Level detail"
+                        />
+                        <div className="flex gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            loading={update.isPending}
+                            disabled={!editTitle.trim()}
+                            onClick={() =>
+                              update.mutate(
+                                { habitId: habit.id, stepId: step.id, patch: { title: editTitle, detail: editDetail } },
+                                { onSuccess: () => setEditing(null) },
+                              )
+                            }
+                          >
+                            Save
+                          </Button>
+                          <Button size="sm" onClick={() => setEditing(null)}>
+                            Cancel
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className={cx('text-[12.5px] font-medium leading-snug', step.done && 'text-muted line-through')}>{step.title}</p>
+                        {step.detail && <p className="mt-0.5 text-[11.5px] leading-snug text-muted">{step.detail}</p>}
+                        {isNext && <p className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-accent">You are here</p>}
+                      </>
+                    )}
+                  </div>
+                  {editing !== step.id && (
+                    <div className="flex shrink-0 items-center">
+                      <Button variant="ghost" size="icon-sm" aria-label={`Edit level ${index + 1}`} onClick={() => startEdit(step)}>
+                        <Pencil />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Delete level ${index + 1}`}
+                        onClick={() => remove.mutate({ habitId: habit.id, stepId: step.id })}
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+
+      <div className="flex items-end gap-1.5">
+        <Input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+          maxLength={120}
+          placeholder="Add your own level…"
+          aria-label="New level"
+        />
+        <Button size="sm" disabled={!draft.trim()} loading={add.isPending} onClick={submit}>
+          <Plus />
+          Add
+        </Button>
+      </div>
+      {error && <p className="text-[12px] text-danger">{error.message}</p>}
+    </div>
   )
 }
 

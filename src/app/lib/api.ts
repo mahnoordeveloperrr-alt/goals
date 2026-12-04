@@ -258,6 +258,41 @@ export function useDeleteHabit() {
   return useMutation({ mutationFn: (id: string) => api(`/habits/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client) })
 }
 
+export function useAddHabitStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ habitId, title, detail }: { habitId: string; title: string; detail?: string }) =>
+      api<{ items: Habit[] }>(`/habits/${habitId}/steps`, { method: 'POST', json: { title, detail } }),
+    onSuccess: ({ items }) => client.setQueryData(['habits'], { items }),
+  })
+}
+
+export function useUpdateHabitStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ habitId, stepId, patch }: { habitId: string; stepId: string; patch: Record<string, unknown> }) =>
+      api<{ items: Habit[] }>(`/habits/${habitId}/steps/${stepId}`, { method: 'PATCH', json: patch }),
+    onSuccess: ({ items }) => client.setQueryData(['habits'], { items }),
+  })
+}
+
+export function useDeleteHabitStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ habitId, stepId }: { habitId: string; stepId: string }) =>
+      api<{ items: Habit[] }>(`/habits/${habitId}/steps/${stepId}`, { method: 'DELETE' }),
+    onSuccess: ({ items }) => client.setQueryData(['habits'], { items }),
+  })
+}
+
+export function useDraftHabitRoadmap() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (habitId: string) => api<{ items: Habit[] }>(`/habits/${habitId}/roadmap`, { method: 'POST' }),
+    onSuccess: ({ items }) => client.setQueryData(['habits'], { items }),
+  })
+}
+
 // --- Memory ---------------------------------------------------------------
 
 export function useSaveProfile() {

@@ -88,6 +88,16 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS habit_logs_day ON habit_logs(habit_id, day)`,
+  `CREATE TABLE IF NOT EXISTS habit_steps (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    habit_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS threads (
     id TEXT PRIMARY KEY,
     owner_sub TEXT NOT NULL,

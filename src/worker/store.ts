@@ -5,6 +5,7 @@ import type {
   Goal,
   GoalCounts,
   Habit,
+  HabitStep,
   Memory,
   Message,
   MessagePayload,
@@ -250,11 +251,24 @@ export async function recomputeGoal(db: D1Database, owner: string, goalId: strin
 
 /** Habits with their last seven days and a consecutive-day streak. */
 export async function listHabits(db: D1Database, owner: string): Promise<Habit[]> {
-  const [habitRows, logRows] = await Promise.all([
+  const [habitRows, logRows, stepRows] = await Promise.all([
     db.prepare(`SELECT * FROM habits WHERE owner_sub = ? ORDER BY created_at ASC`).bind(owner).all(),
     db.prepare(`SELECT habit_id, day FROM habit_logs WHERE owner_sub = ? AND day >= ?`).bind(owner, addDays(todayKey(), -120)).all(),
+    db.prepare(`SELECT * FROM habit_steps WHERE owner_sub = ? ORDER BY position ASC`).bind(owner).all(),
   ])
   const done = new Set((logRows.results as Row[]).map((r) => `${str(r.habit_id)}|${str(r.day)}`))
+  const steps = new Map<string, HabitStep[]>()
+  for (const row of stepRows.results as Row[]) {
+    const habitId = str(row.habit_id)
+    const step: HabitStep = {
+      id: str(row.id),
+      title: str(row.title),
+      detail: str(row.detail),
+      position: num(row.position),
+      done: num(row.done) === 1,
+    }
+    steps.set(habitId, [...(steps.get(habitId) ?? []), step])
+  }
   const today = todayKey()
   return (habitRows.results as Row[]).map((row) => {
     const habitId = str(row.id)
@@ -278,6 +292,7 @@ export async function listHabits(db: D1Database, owner: string): Promise<Habit[]
       createdAt: num(row.created_at),
       streak: done.has(`${habitId}|${today}`) ? streak : Math.max(0, streak),
       last7,
+      steps: steps.get(habitId) ?? [],
     }
   })
 }

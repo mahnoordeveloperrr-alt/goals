@@ -75,6 +75,15 @@ export interface HabitDay {
   done: boolean
 }
 
+/** One level of a habit's roadmap, in order from starting to steady. */
+export interface HabitStep {
+  id: string
+  title: string
+  detail: string
+  position: number
+  done: boolean
+}
+
 export interface Habit {
   id: string
   goalId: string | null
@@ -85,6 +94,7 @@ export interface Habit {
   streak: number
   /** The last seven days, oldest first, ending today. */
   last7: HabitDay[]
+  steps: HabitStep[]
 }
 
 export interface Memory {
