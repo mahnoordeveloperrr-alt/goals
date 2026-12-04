@@ -186,6 +186,7 @@ function GoalRoadmap({ goal }: { goal: Goal }) {
   const steps = goal.steps
   const doneCount = steps.filter((step) => step.done).length
   const next = steps.find((step) => !step.done)
+  const nextLevel = next ? steps.findIndex((step) => step.id === next.id) + 1 : 0
   const error = [draftRoadmap.error, add.error, update.error, remove.error].find((value) => value instanceof Error) as Error | undefined
 
   const startEdit = (step: GoalStep) => {
@@ -219,7 +220,7 @@ function GoalRoadmap({ goal }: { goal: Goal }) {
             <div className="mb-3">
               <Progress value={Math.round((doneCount / steps.length) * 100)} tone={doneCount === steps.length ? 'success' : 'accent'} />
               <p className="mt-1 text-[11px] text-faint">
-                {next ? `You are here: level ${doneCount + 1} — ${next.title}` : 'Every level is done. The goal is covered.'}
+                {next ? `You are here: level ${nextLevel} — ${next.title}` : 'Every level is done. The goal is covered.'}
               </p>
             </div>
           )}

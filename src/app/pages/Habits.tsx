@@ -79,8 +79,8 @@ function HabitCard({ habit }: { habit: Habit }) {
   const today = todayKey()
   const [open, setOpen] = useState(false)
   const steps = habit.steps
-  const doneCount = steps.filter((step) => step.done).length
   const next = steps.find((step) => !step.done)
+  const nextLevel = next ? steps.findIndex((step) => step.id === next.id) + 1 : 0
 
   return (
     <Card className="p-4">
@@ -145,7 +145,7 @@ function HabitCard({ habit }: { habit: Habit }) {
             {steps.length === 0
               ? 'not built yet'
               : next
-                ? `level ${doneCount + 1} of ${steps.length} · next: ${next.title}`
+                ? `level ${nextLevel} of ${steps.length} · next: ${next.title}`
                 : `${steps.length} of ${steps.length} · complete`}
           </span>
           <ChevronDown className={cx('ml-auto size-3.5 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
@@ -189,7 +189,7 @@ function HabitRoadmap({ habit }: { habit: Habit }) {
   }
 
   return (
-    <div className="mt-3 space-y-2">
+          <div className="mt-3 space-y-2">
       {steps.length === 0 ? (
         <div className="rounded-tile border border-line bg-surface-2/40 p-3">
           <p className="text-[12px] leading-relaxed text-muted">
