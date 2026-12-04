@@ -4,6 +4,7 @@ import type {
   CheckinStatus,
   Goal,
   GoalDetail,
+  GoalStep,
   Milestone,
   Habit,
   Me,
@@ -201,6 +202,48 @@ export function useDeleteMilestone() {
   return useMutation({
     mutationFn: ({ goalId, id }: { goalId: string; id: string }) => api(`/goals/${goalId}/milestones/${id}`, { method: 'DELETE' }),
     onSuccess: () => refresh(client),
+  })
+}
+
+// --- Goal roadmap ---------------------------------------------------------
+
+function setGoalSteps(client: QueryClient, goalId: string, steps: GoalStep[]) {
+  client.setQueryData<GoalDetail>(['goal', goalId], (data) => (data ? { ...data, goal: { ...data.goal, steps } } : data))
+  refresh(client, [['goals'], ['overview']])
+}
+
+export function useAddGoalStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, title, detail }: { goalId: string; title: string; detail?: string }) =>
+      api<{ steps: GoalStep[] }>(`/goals/${goalId}/steps`, { method: 'POST', json: { title, detail } }),
+    onSuccess: ({ steps }, { goalId }) => setGoalSteps(client, goalId, steps),
+  })
+}
+
+export function useUpdateGoalStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, stepId, patch }: { goalId: string; stepId: string; patch: Record<string, unknown> }) =>
+      api<{ steps: GoalStep[] }>(`/goals/${goalId}/steps/${stepId}`, { method: 'PATCH', json: patch }),
+    onSuccess: ({ steps }, { goalId }) => setGoalSteps(client, goalId, steps),
+  })
+}
+
+export function useDeleteGoalStep() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, stepId }: { goalId: string; stepId: string }) =>
+      api<{ steps: GoalStep[] }>(`/goals/${goalId}/steps/${stepId}`, { method: 'DELETE' }),
+    onSuccess: ({ steps }, { goalId }) => setGoalSteps(client, goalId, steps),
+  })
+}
+
+export function useDraftGoalRoadmap() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (goalId: string) => api<{ steps: GoalStep[] }>(`/goals/${goalId}/roadmap`, { method: 'POST' }),
+    onSuccess: ({ steps }, goalId) => setGoalSteps(client, goalId, steps),
   })
 }
 

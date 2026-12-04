@@ -1,12 +1,26 @@
-import { ArrowLeft, Check, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { shortDate, todayKey } from '../../shared/dates'
-import type { Milestone, Task } from '../../shared/types'
+import type { Goal, GoalStep, Milestone, Task } from '../../shared/types'
 import { PageBody } from '../components/Shell'
 import { Badge, Button, ConfirmDialog, EmptyState, Input, Progress, Select, useToast } from '../components/ui'
-import { useAddMilestone, useCreateTask, useDeleteGoal, useDeleteMilestone, useDeleteTask, useGoal, useUpdateGoal, useUpdateMilestone, useUpdateTask } from '../lib/api'
+import {
+  useAddGoalStep,
+  useAddMilestone,
+  useCreateTask,
+  useDeleteGoal,
+  useDeleteGoalStep,
+  useDeleteMilestone,
+  useDeleteTask,
+  useDraftGoalRoadmap,
+  useGoal,
+  useUpdateGoal,
+  useUpdateGoalStep,
+  useUpdateMilestone,
+  useUpdateTask,
+} from '../lib/api'
 import { CATEGORY_TONE, PRIORITY_DOT, clockLabel, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
@@ -123,6 +137,8 @@ export function GoalDetail() {
           <Progress className="mt-3" value={goal.progress} tone={goal.status === 'achieved' ? 'success' : 'accent'} />
         </div>
 
+        <GoalRoadmap goal={goal} />
+
         <div className="mt-5 grid gap-4 lg:grid-cols-[1.05fr_1fr]">
           <Milestones goalId={goal.id} items={milestones} />
           <Tasks goalId={goal.id} items={open} done={done} milestones={milestones} />
@@ -154,6 +170,169 @@ function Meta({ label, value }: { label: string; value: string }) {
       <p className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-faint">{label}</p>
       <p className="mt-1 text-[13px] leading-snug">{value}</p>
     </div>
+  )
+}
+
+function GoalRoadmap({ goal }: { goal: Goal }) {
+  const add = useAddGoalStep()
+  const update = useUpdateGoalStep()
+  const remove = useDeleteGoalStep()
+  const draftRoadmap = useDraftGoalRoadmap()
+  const [open, setOpen] = useState(true)
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [editTitle, setEditTitle] = useState('')
+  const [editDetail, setEditDetail] = useState('')
+  const steps = goal.steps
+  const doneCount = steps.filter((step) => step.done).length
+  const next = steps.find((step) => !step.done)
+  const error = [draftRoadmap.error, add.error, update.error, remove.error].find((value) => value instanceof Error) as Error | undefined
+
+  const startEdit = (step: GoalStep) => {
+    setEditing(step.id)
+    setEditTitle(step.title)
+    setEditDetail(step.detail)
+  }
+
+  const submit = () => {
+    if (!draft.trim()) return
+    add.mutate({ goalId: goal.id, title: draft }, { onSuccess: () => setDraft('') })
+  }
+
+  return (
+    <section className="mt-4 rounded-card bg-surface p-4 shadow-card">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex w-full items-center gap-2 text-left">
+        <h2 className="text-[13.5px] font-semibold">Roadmap</h2>
+        <span className="min-w-0 truncate text-[11.5px] text-faint">
+          {steps.length === 0
+            ? 'not built yet'
+            : next
+              ? `${doneCount} of ${steps.length} levels done · next: ${next.title}`
+              : `${steps.length} of ${steps.length} levels done · complete`}
+        </span>
+        <ChevronDown className={cx('ml-auto size-4 shrink-0 text-faint transition-transform', open && 'rotate-180')} />
+      </button>
+
+      {open && (
+        <div className="mt-3">
+          {steps.length > 0 && (
+            <div className="mb-3">
+              <Progress value={Math.round((doneCount / steps.length) * 100)} tone={doneCount === steps.length ? 'success' : 'accent'} />
+              <p className="mt-1 text-[11px] text-faint">
+                {next ? `You are here: level ${doneCount + 1} — ${next.title}` : 'Every level is done. The goal is covered.'}
+              </p>
+            </div>
+          )}
+
+          {steps.length === 0 ? (
+            <div className="rounded-tile border border-line bg-surface-2/40 p-3">
+              <p className="text-[12px] leading-relaxed text-muted">
+                No roadmap yet. A good one starts with real movement this week and adds one thing at a time, so you can see what is covered,
+                which level you are on and what comes next.
+              </p>
+              <Button className="mt-2" size="sm" variant="primary" loading={draftRoadmap.isPending} onClick={() => draftRoadmap.mutate(goal.id)}>
+                <Sparkles />
+                {draftRoadmap.isPending ? 'Drafting…' : 'Draft a roadmap'}
+              </Button>
+            </div>
+          ) : (
+            <ol className="space-y-1.5">
+              {steps.map((step, index) => {
+                const isNext = step.id === next?.id
+                return (
+                  <li key={step.id} className={cx('rounded-tile border px-2.5 py-2', isNext ? 'border-accent/45 bg-accent-soft/40' : 'border-line')}>
+                    <div className="flex items-start gap-2">
+                      <button
+                        type="button"
+                        aria-label={step.done ? `Mark level ${index + 1} as not done` : `Mark level ${index + 1} as done`}
+                        aria-pressed={step.done}
+                        onClick={() => update.mutate({ goalId: goal.id, stepId: step.id, patch: { done: !step.done } })}
+                        className={cx(
+                          'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-semibold transition-colors',
+                          step.done ? 'border-success bg-success text-bg' : 'border-line-strong text-faint hover:border-fg/40',
+                        )}
+                      >
+                        {step.done ? <Check className="size-3" /> : index + 1}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        {editing === step.id ? (
+                          <div className="space-y-1.5">
+                            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={120} aria-label="Level title" />
+                            <Input
+                              value={editDetail}
+                              onChange={(e) => setEditDetail(e.target.value)}
+                              maxLength={400}
+                              placeholder="What exactly makes this level done?"
+                              aria-label="Level detail"
+                            />
+                            <div className="flex gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                loading={update.isPending}
+                                disabled={!editTitle.trim()}
+                                onClick={() =>
+                                  update.mutate(
+                                    { goalId: goal.id, stepId: step.id, patch: { title: editTitle, detail: editDetail } },
+                                    { onSuccess: () => setEditing(null) },
+                                  )
+                                }
+                              >
+                                Save
+                              </Button>
+                              <Button size="sm" onClick={() => setEditing(null)}>
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className={cx('text-[12.5px] font-medium leading-snug', step.done && 'text-muted line-through')}>{step.title}</p>
+                            {step.detail && <p className="mt-0.5 text-[11.5px] leading-snug text-muted">{step.detail}</p>}
+                            {isNext && <p className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-accent">You are here</p>}
+                          </>
+                        )}
+                      </div>
+                      {editing !== step.id && (
+                        <div className="flex shrink-0 items-center">
+                          <Button variant="ghost" size="icon-sm" aria-label={`Edit level ${index + 1}`} onClick={() => startEdit(step)}>
+                            <Pencil />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete level ${index + 1}`}
+                            onClick={() => remove.mutate({ goalId: goal.id, stepId: step.id })}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ol>
+          )}
+
+          <div className="mt-2 flex items-end gap-1.5">
+            <Input
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              maxLength={120}
+              placeholder="Add your own level…"
+              aria-label="New level"
+            />
+            <Button size="sm" disabled={!draft.trim()} loading={add.isPending} onClick={submit}>
+              <Plus />
+              Add
+            </Button>
+          </div>
+          {error && <p className="mt-1.5 text-[12px] text-danger">{error.message}</p>}
+        </div>
+      )}
+    </section>
   )
 }
 

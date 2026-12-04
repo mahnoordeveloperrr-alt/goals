@@ -120,6 +120,8 @@ export function Goals() {
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
+  const doneSteps = goal.steps.filter((step) => step.done).length
+  const nextStep = goal.steps.find((step) => !step.done)
   return (
     <Link
       to={`/goals/${goal.id}`}
@@ -147,6 +149,12 @@ function GoalCard({ goal }: { goal: Goal }) {
             <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />
           </span>
         </div>
+        {goal.steps.length > 0 && (
+          <p className="mt-1.5 truncate text-[10.5px] text-faint">
+            Roadmap {doneSteps}/{goal.steps.length}
+            {nextStep ? ` · next: ${nextStep.title}` : ' · complete'}
+          </p>
+        )}
       </div>
     </Link>
   )

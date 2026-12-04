@@ -30,6 +30,15 @@ export interface GoalCounts {
   tasksDone: number
 }
 
+/** One level of a goal's roadmap, in order from starting to the finished goal. */
+export interface GoalStep {
+  id: string
+  title: string
+  detail: string
+  position: number
+  done: boolean
+}
+
 export interface Goal {
   id: string
   title: string
@@ -44,6 +53,7 @@ export interface Goal {
   createdAt: number
   updatedAt: number
   counts: GoalCounts
+  steps: GoalStep[]
 }
 
 export interface Milestone {

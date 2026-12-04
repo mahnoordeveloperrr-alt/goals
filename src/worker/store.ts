@@ -4,6 +4,7 @@
 import type {
   Goal,
   GoalCounts,
+  GoalStep,
   Habit,
   HabitStep,
   Memory,
@@ -61,7 +62,32 @@ export function mapGoal(row: Row): Goal {
     createdAt: num(row.created_at),
     updatedAt: num(row.updated_at),
     counts,
+    steps: [],
   }
+}
+
+const mapGoalSteps = (rows: Row[]): Map<string, GoalStep[]> => {
+  const byGoal = new Map<string, GoalStep[]>()
+  for (const row of rows) {
+    const goalId = str(row.goal_id)
+    const step: GoalStep = {
+      id: str(row.id),
+      title: str(row.title),
+      detail: str(row.detail),
+      position: num(row.position),
+      done: num(row.done) === 1,
+    }
+    byGoal.set(goalId, [...(byGoal.get(goalId) ?? []), step])
+  }
+  return byGoal
+}
+
+export async function listGoalSteps(db: D1Database, owner: string, goalId: string): Promise<GoalStep[]> {
+  const rows = await db
+    .prepare(`SELECT * FROM goal_steps WHERE owner_sub = ? AND goal_id = ? ORDER BY position ASC`)
+    .bind(owner, goalId)
+    .all()
+  return mapGoalSteps(rows.results as Row[]).get(goalId) ?? []
 }
 
 /** Task progress leads; milestones carry 40% when the goal has both. */
@@ -173,12 +199,18 @@ export async function listGoals(db: D1Database, owner: string, includeClosed = t
     )
     .bind(owner)
     .all()
-  return (rows.results as Row[]).map(mapGoal)
+  const stepRows = await db.prepare(`SELECT * FROM goal_steps WHERE owner_sub = ? ORDER BY position ASC`).bind(owner).all()
+  const steps = mapGoalSteps(stepRows.results as Row[])
+  return (rows.results as Row[]).map((row) => {
+    const goal = mapGoal(row)
+    return { ...goal, steps: steps.get(goal.id) ?? [] }
+  })
 }
 
 export async function getGoal(db: D1Database, owner: string, goalId: string): Promise<Goal | null> {
   const row = await db.prepare(`${GOAL_SELECT} WHERE g.owner_sub = ? AND g.id = ?`).bind(owner, goalId).first<Row>()
-  return row ? mapGoal(row) : null
+  if (!row) return null
+  return { ...mapGoal(row), steps: await listGoalSteps(db, owner, goalId) }
 }
 
 export async function listMilestones(db: D1Database, owner: string, goalId?: string): Promise<Milestone[]> {
