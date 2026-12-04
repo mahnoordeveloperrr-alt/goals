@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Compass, KeyRound, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Compass, KeyRound, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
@@ -9,7 +9,7 @@ import { BriefCard, ProposalCard, StageLine, StrategyCard } from '../components/
 import { CheckinCard } from '../components/CheckinCard'
 import { Composer } from '../components/Composer'
 import { Markdown } from '../components/Markdown'
-import { Badge, Button, ConfirmDialog, Dialog, Input, Menu, Spinner, useToast } from '../components/ui'
+import { Badge, Button, ConfirmDialog, Dialog, Input, Spinner, useToast } from '../components/ui'
 import { useCheckins, useDeleteThread, useMe, useRenameThread, useSearchThreads, useThread, useThreads, refresh } from '../lib/api'
 import { cx } from '../lib/cx'
 import { onNewConversation } from '../lib/coach'
@@ -405,7 +405,7 @@ function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; on
                   type="button"
                   onClick={() => onSelect(row.id)}
                   className={cx(
-                    'flex h-9 w-full items-center gap-2 rounded-tile pl-2.5 pr-8 text-left text-[13px] transition-colors',
+                    'flex h-9 w-full items-center gap-2 rounded-tile pl-2.5 pr-16 text-left text-[13px] transition-colors',
                     activeId === row.id ? 'bg-surface font-medium text-fg shadow-card' : 'text-muted hover:bg-surface hover:text-fg',
                   )}
                 >
@@ -428,24 +428,19 @@ function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; on
                         type="button"
                         onClick={() => onSelect(row.id)}
                         className={cx(
-                          'flex h-9 w-full items-center gap-2 rounded-tile pl-2.5 pr-8 text-left text-[13px] transition-colors',
+                          'flex h-9 w-full items-center gap-2 rounded-tile pl-2.5 pr-16 text-left text-[13px] transition-colors',
                           activeId === row.id ? 'bg-surface font-medium text-fg shadow-card' : 'text-muted hover:bg-surface hover:text-fg',
                         )}
                       >
                         <span className="truncate">{row.title}</span>
                       </button>
-                      <span className="absolute right-0.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                        <Menu
-                          trigger={
-                            <Button variant="ghost" size="icon-sm" aria-label={`Options for ${row.title}`} className="size-7">
-                              <MoreHorizontal />
-                            </Button>
-                          }
-                          items={[
-                            { label: 'Rename', icon: <Pencil />, onSelect: () => setRename({ id: row.id, title: row.title }) },
-                            { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setConfirm({ id: row.id, title: row.title }) },
-                          ]}
-                        />
+                      <span className="absolute right-0.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-70 transition-opacity hover:opacity-100 focus-within:opacity-100">
+                        <Button variant="ghost" size="icon-sm" aria-label={`Rename ${row.title}`} className="size-7 text-muted hover:text-fg" onClick={() => setRename({ id: row.id, title: row.title })}>
+                          <Pencil />
+                        </Button>
+                        <Button variant="ghost" size="icon-sm" aria-label={`Delete ${row.title}`} className="size-7 text-danger hover:bg-danger-soft" onClick={() => setConfirm({ id: row.id, title: row.title })}>
+                          <Trash2 />
+                        </Button>
                       </span>
                     </li>
                   ))}
