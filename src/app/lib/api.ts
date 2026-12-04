@@ -110,6 +110,14 @@ export function useRunSelfAnalysis() {
   })
 }
 
+export function useClearSelfAnalysis() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<SelfAnalysisResponse>('/self-analysis', { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['self-analysis'], data),
+  })
+}
+
 export const useThreads = () => useQuery({ queryKey: ['threads'], queryFn: () => api<{ items: Thread[] }>('/threads') })
 export const useSearchThreads = (query: string) =>
   useQuery({

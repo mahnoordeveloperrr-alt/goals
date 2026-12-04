@@ -1,9 +1,9 @@
-import { AlertTriangle, RefreshCw, Sparkles, TrendingUp } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Sparkles, Trash2, TrendingUp } from 'lucide-react'
 
 import type { AnalysisItem, BlockerItem } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, EmptyState } from '../components/ui'
-import { ApiError, useRunSelfAnalysis, useSelfAnalysis } from '../lib/api'
+import { ApiError, useClearSelfAnalysis, useRunSelfAnalysis, useSelfAnalysis } from '../lib/api'
 
 function ItemList({ items }: { items: AnalysisItem[] }) {
   if (!items.length) return <p className="text-[12.5px] text-faint">Nothing stood out here yet.</p>
@@ -54,6 +54,7 @@ function BlockerList({ items }: { items: BlockerItem[] }) {
 export function SelfAnalysisPage() {
   const { data, isLoading } = useSelfAnalysis()
   const run = useRunSelfAnalysis()
+  const clear = useClearSelfAnalysis()
   const analysis = data?.analysis ?? null
   const failure = run.error instanceof ApiError ? run.error.message : run.error ? 'Could not build the analysis. Try again.' : null
 
@@ -63,10 +64,15 @@ export function SelfAnalysisPage() {
       description="An honest read of what is working for you, what is not, and the patterns that keep your goals open. Built only from your memory, goals and the work you actually recorded."
       actions={
         analysis ? (
-          <Button onClick={() => run.mutate()} loading={run.isPending}>
-            <RefreshCw className={run.isPending ? 'animate-spin' : ''} />
-            {run.isPending ? 'Analysing…' : 'Run again'}
-          </Button>
+          <>
+            <Button variant="ghost" size="icon" aria-label="Clear the analysis" title="Clear the analysis" onClick={() => clear.mutate()} loading={clear.isPending}>
+              <Trash2 />
+            </Button>
+            <Button onClick={() => run.mutate()} loading={run.isPending}>
+              <RefreshCw className={run.isPending ? 'animate-spin' : ''} />
+              {run.isPending ? 'Analysing…' : 'Run again'}
+            </Button>
+          </>
         ) : undefined
       }
     />

@@ -32,6 +32,11 @@ selfAnalysis.get('/', async (c) => {
   }
 })
 
+selfAnalysis.delete('/', async (c) => {
+  await c.get('db').prepare(`DELETE FROM self_analysis WHERE owner_sub = ?`).bind(c.get('user').sub).run()
+  return privateJson(c, { analysis: null })
+})
+
 selfAnalysis.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
@@ -64,9 +69,14 @@ selfAnalysis.post('/', async (c) => {
     .map((row) => String(row.content ?? '').trim().slice(0, 400))
     .filter((content) => content && !/^Let's do my (daily|weekly) check-in\.$/.test(content))
 
-  if (!profile.context.trim() && !memories.length && !goals.length && !tasks.length && !habits.length && !recent.length) {
+  // Read real work, not intentions: until a goal or a task exists, an analysis
+  // can only guess from remembered statements, which is not worth showing.
+  if (!goals.length && !tasks.length) {
     return c.json(
-      { error: 'not_enough', message: 'There is nothing to analyse yet. Add a few lines in Memory, or talk to the Coach first.' },
+      {
+        error: 'not_enough',
+        message: 'Approve a plan or add a goal first. The analysis reads the work you actually recorded, so it stays empty until there is something real to read.',
+      },
       400,
     )
   }
