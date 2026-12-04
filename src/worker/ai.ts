@@ -231,7 +231,9 @@ export async function generateText(
 /** Describe an image (or video frame) for the agents, using a vision-capable model when available. Returns '' if no vision model is usable. */
 export async function describeImage(env: Env, dataUrl: string, hint?: string): Promise<string> {
   const provider = providerFor(env)
-  const model = 'meta-llama/llama-4-scout-17b-16e-instruct'
+  // Groq shut down meta-llama/llama-4-scout-17b-16e-instruct on 2026-07-17.
+  // Qwen 3.8 27B is its current multimodal (image + text) model.
+  const model = 'qwen/qwen3.8-27b'
   if (provider !== 'groq' || !isProviderModel(provider, model)) return ''
   try {
     const text = await generateText(env, {
@@ -243,7 +245,9 @@ export async function describeImage(env: Env, dataUrl: string, hint?: string): P
       maxTokens: 600,
     })
     return text.trim()
-  } catch {
+  } catch (error) {
+    // Never fail the whole turn over image analysis, but keep the reason in the logs.
+    console.warn('Image analysis failed:', error instanceof AiError ? `${error.code}: ${error.message}` : error)
     return ''
   }
 }

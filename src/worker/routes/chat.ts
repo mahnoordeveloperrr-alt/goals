@@ -84,7 +84,9 @@ chat.post('/', async (c) => {
   }
   const enriched = descriptions.length
     ? `${textOnly}\n\n[Image analysis]\n${descriptions.map((d, i) => `Image ${i + 1}: ${d}`).join('\n')}`
-    : textOnly
+    : imageUrls.length
+      ? `${textOnly}\n\n[Image analysis failed: the shared image could not be read. Do not pretend to see it — tell the person it could not be read and ask them to describe it.]`
+      : textOnly
 
   // Save what the shared media contains to long-term memory, so the agents
   // remember it across conversations even after the image data is gone.

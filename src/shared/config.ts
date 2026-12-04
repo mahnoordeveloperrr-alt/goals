@@ -41,9 +41,8 @@ export const MODELS = [
 export const GROQ_MODELS = [
   { id: 'openai/gpt-oss-20b', name: 'GPT-OSS 20B', description: '$0.17/M in, JSON mode, reasoning. The Interpreter default on Groq.' },
   { id: 'openai/gpt-oss-120b', name: 'GPT-OSS 120B', description: '$0.33/M in, the strongest Groq model. The Strategist default on Groq.' },
-  { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', description: 'Better prose, ~2.5x the price of gpt-oss-120b' },
+  { id: 'qwen/qwen3.8-27b', name: 'Qwen 3.8 27B', description: 'Multimodal (text + images); better prose, ~2.5x the price of gpt-oss-120b' },
   { id: 'allam-2-7b', name: 'ALLaM 2 7B', description: 'Arabic-first, 4k context; too small for a full plan' },
-  { id: 'meta-llama/llama-4-scout-17b-16e-instruct', name: 'Llama 4 Scout (vision)', description: 'Vision-capable; used to read shared images and videos.' },
 ] as const
 
 type FreebuffModelId = (typeof MODELS)[number]['id']
