@@ -1,9 +1,10 @@
-import { Check, Repeat, Target } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Repeat, Target } from 'lucide-react'
+import { useState } from 'react'
 
-import { todayKey } from '../../shared/dates'
+import { addDays, dueLabel, todayKey } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, EmptyState, useToast } from '../components/ui'
+import { Badge, Button, EmptyState, useToast } from '../components/ui'
 import { useHabits, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
@@ -14,13 +15,17 @@ export function TodayPage() {
   const updateTask = useUpdateTask()
   const toggleHabit = useToggleHabit()
   const toast = useToast()
-  const today = todayKey()
 
-  const tasks = (timeline?.tasks ?? []).filter((task: Task) => task.dueDate === today)
+  const [selected, setSelected] = useState(todayKey())
+  const today = todayKey()
+  const isFuture = selected > today
+  const isToday = selected === today
+
+  const tasks = (timeline?.tasks ?? []).filter((task: Task) => task.dueDate === selected)
   const openTasks = tasks.filter((task) => task.status !== 'done')
   const doneTasks = tasks.filter((task) => task.status === 'done')
   const habits = habitsData?.items ?? []
-  const doneHabits = habits.filter((habit) => habit.last7.some((entry) => entry.day === today && entry.done)).length
+  const doneHabits = habits.filter((habit) => habit.last7.some((entry) => entry.day === selected && entry.done)).length
 
   const isLoading = tasksLoading || habitsLoading
 
@@ -28,9 +33,36 @@ export function TodayPage() {
     <>
       <PageHeader
         title="Today"
-        description="Only what is due today. Tick a task or habit here and it updates everywhere."
+        description="Tasks and habits for the day you pick. Tick a task or habit here and it updates everywhere."
+        actions={
+          <div className="flex items-center gap-1">
+            <Button variant="secondary" size="icon-sm" aria-label="Previous day" onClick={() => setSelected(addDays(selected, -1))}>
+              <ChevronLeft />
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setSelected(todayKey())}>
+              Today
+            </Button>
+            <input
+              type="date"
+              value={selected}
+              onChange={(e) => e.target.value && setSelected(e.target.value)}
+              className="h-8 rounded-tile border border-line-strong bg-surface px-2 text-[12.5px] text-fg focus:border-fg/40 focus:outline-none focus:ring-[3px] focus:ring-fg/8"
+              aria-label="Pick a date"
+            />
+            <Button variant="secondary" size="icon-sm" aria-label="Next day" onClick={() => setSelected(addDays(selected, 1))}>
+              <ChevronRight />
+            </Button>
+          </div>
+        }
       />
       <PageBody>
+        <div className="mb-4 flex items-baseline justify-between gap-2">
+          <p className="text-[13.5px] font-semibold">
+            {isToday ? 'Today' : dueLabel(selected, today)}
+            <span className="ml-2 text-[11.5px] font-normal tabular-nums text-faint">{selected}</span>
+          </p>
+          {isFuture && <p className="text-[11.5px] text-warning">Future day — habits cannot be ticked yet.</p>}
+        </div>
         {isLoading ? (
           <div className="space-y-3">
             {[0, 1, 2].map((i) => (
@@ -40,20 +72,20 @@ export function TodayPage() {
         ) : tasks.length === 0 && habits.length === 0 ? (
           <EmptyState
             icon={<Target />}
-            title="Nothing due today"
-            description="No tasks are due today and you have no habits yet. Add work in the Coach or on a goal's page."
+            title="Nothing due on this day"
+            description="No tasks are due on this day and you have no habits yet. Add work in the Coach or on a goal's page."
           />
         ) : (
           <div className="space-y-6">
             <section>
               <div className="mb-2 flex items-baseline justify-between">
-                <h2 className="text-[13px] font-semibold">Tasks due today</h2>
+                <h2 className="text-[13px] font-semibold">Tasks due {isToday ? 'today' : 'on this day'}</h2>
                 <span className="text-[11.5px] tabular-nums text-faint">
                   {openTasks.length} open · {doneTasks.length} done
                 </span>
               </div>
               {tasks.length === 0 ? (
-                <p className="rounded-card border border-dashed border-line-strong px-4 py-6 text-center text-[12.5px] text-faint">No tasks due today.</p>
+                <p className="rounded-card border border-dashed border-line-strong px-4 py-6 text-center text-[12.5px] text-faint">No tasks due on this day.</p>
               ) : (
                 <div className="space-y-1.5">
                   {openTasks.map((task) => (
@@ -87,7 +119,7 @@ export function TodayPage() {
               <div className="mb-2 flex items-baseline justify-between">
                 <h2 className="text-[13px] font-semibold">Habits</h2>
                 <span className="text-[11.5px] tabular-nums text-faint">
-                  {doneHabits} of {habits.length} done today
+                  {doneHabits} of {habits.length} done {isToday ? 'today' : 'on this day'}
                 </span>
               </div>
               {habits.length === 0 ? (
@@ -95,17 +127,19 @@ export function TodayPage() {
               ) : (
                 <div className="space-y-2">
                   {habits.map((habit: Habit) => {
-                    const done = habit.last7.some((entry) => entry.day === today && entry.done)
+                    const done = habit.last7.some((entry) => entry.day === selected && entry.done)
                     return (
                       <div key={habit.id} className="flex items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3 shadow-card">
                         <button
                           type="button"
                           aria-pressed={done}
                           aria-label={done ? `Mark ${habit.title} not done` : `Mark ${habit.title} done`}
-                          onClick={() => toggleHabit.mutate({ id: habit.id, day: today }, { onError: () => toast('Could not update', 'danger') })}
+                          disabled={isFuture}
+                          onClick={() => toggleHabit.mutate({ id: habit.id, day: selected }, { onError: () => toast('Could not update', 'danger') })}
                           className={cx(
                             'grid size-6 shrink-0 place-items-center rounded-full border transition-colors',
                             done ? 'border-success bg-success text-bg' : 'border-line-strong text-faint hover:border-fg/40',
+                            isFuture && 'cursor-not-allowed opacity-50',
                           )}
                         >
                           {done && <Check className="size-3.5" />}
