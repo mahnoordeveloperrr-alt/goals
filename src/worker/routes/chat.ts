@@ -7,7 +7,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { todayKey } from '../../shared/dates'
-import type { Brief, ChatEvent, Goal, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
+import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { explain, interpret, strategize } from '../agents/orchestrator'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
@@ -52,7 +52,11 @@ function reviewBlock(goals: Goal[]): string {
 }
 
 /** Used only when the Interpreter still refuses to turn a review into a brief. */
-function reviewBrief(goals: Goal[]): Brief {
+function reviewBrief(goals: Goal[], memories: Memory[] = []): Brief {
+  const scheduling = memories
+    .filter((m) => m.kind === 'constraint' && (m.confidence === 'confirmed' || /schedul|start|push|202[0-9]/i.test(m.content)))
+    .map((m) => m.content)
+    .slice(0, 6)
   return {
     objective: `A dated plan for these ${goals.length} goals: ${goals.map((goal) => goal.title).join(', ')}`,
     why: '',
@@ -61,7 +65,7 @@ function reviewBrief(goals: Goal[]): Brief {
     confirmed: goals.map((goal) => goal.title).slice(0, 6),
     assumptions: ['Unknown prices, industry and timeframes are assumed, not asked for'],
     missing: goals.filter((goal) => !goal.targetDate).map((goal) => `target date for ${goal.title}`).slice(0, 6),
-    constraints: [],
+    constraints: scheduling,
     resources: [],
     success_metrics: ['At least one dated task exists for each listed goal'],
     deadline: null,
@@ -182,6 +186,7 @@ chat.post('/', async (c) => {
     .run()
 
   const reviewGoals = !checkin && isGoalsReview(textOnly) ? focusGoals(await listGoals(db, owner, false)) : []
+  const reviewMemories = reviewGoals.length ? await listMemories(db, owner) : []
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
     : reviewGoals.length
@@ -239,7 +244,7 @@ chat.post('/', async (c) => {
       const understanding = await interpret(c.env, { context, history, message: instruction })
       await remember(understanding.memory)
 
-      const brief = understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals) : null)
+      const brief = understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
 
       if (!brief) {
         await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())

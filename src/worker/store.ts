@@ -410,10 +410,18 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
 
 /** The Strategist's view: goals with their dates and recent progress, no chat. */
 export async function buildPlanningContext(db: D1Database, owner: string): Promise<string> {
-  const goals = await listGoals(db, owner)
+  const [goals, habits] = await Promise.all([listGoals(db, owner), listHabits(db, owner)])
   const today = todayKey()
   if (!goals.length) return `Today is ${today}. The person has no goals in the workspace yet.`
   const lines = [`Today is ${today}.`]
+  if (habits.length) {
+    lines.push(
+      `Committed habits (already take daily time, plan around them):\n${habits
+        .slice(0, 10)
+        .map((h) => `- ${h.title}: ${h.cadence}, ${h.targetPerWeek}/week target, ${h.last7.filter((d) => d.done).length}/7 done last week, ${h.streak}-day streak`)
+        .join('\n')}`,
+    )
+  }
   for (const goal of goals.slice(0, 10)) {
     const tasks = await listTasks(db, owner, { goalId: goal.id, limit: 20 })
     const open = tasks.filter((t) => t.status !== 'done')
