@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Compass, KeyRound, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Compass, KeyRound, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
@@ -9,8 +9,8 @@ import { BriefCard, ProposalCard, StageLine, StrategyCard } from '../components/
 import { CheckinCard } from '../components/CheckinCard'
 import { Composer } from '../components/Composer'
 import { Markdown } from '../components/Markdown'
-import { Badge, Button, ConfirmDialog, Menu, Spinner, useToast } from '../components/ui'
-import { useCheckins, useDeleteThread, useMe, useSearchThreads, useThread, useThreads, refresh } from '../lib/api'
+import { Badge, Button, ConfirmDialog, Dialog, Input, Menu, Spinner, useToast } from '../components/ui'
+import { useCheckins, useDeleteThread, useMe, useRenameThread, useSearchThreads, useThread, useThreads, refresh } from '../lib/api'
 import { cx } from '../lib/cx'
 import { onNewConversation } from '../lib/coach'
 import { streamChat } from '../lib/stream'
@@ -362,7 +362,10 @@ function MessageItem({ message }: { message: Message }) {
 function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; onSelect: (id: string | null) => void; onNew: () => void }) {
   const { data, isLoading } = useThreads()
   const remove = useDeleteThread()
+  const renameThread = useRenameThread()
+  const toast = useToast()
   const [confirm, setConfirm] = useState<{ id: string; title: string } | null>(null)
+  const [rename, setRename] = useState<{ id: string; title: string } | null>(null)
   const [query, setQuery] = useState('')
   const search = useSearchThreads(query)
   const items = data?.items ?? []
@@ -438,7 +441,10 @@ function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; on
                               <MoreHorizontal />
                             </Button>
                           }
-                          items={[{ label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setConfirm({ id: row.id, title: row.title }) }]}
+                          items={[
+                            { label: 'Rename', icon: <Pencil />, onSelect: () => setRename({ id: row.id, title: row.title }) },
+                            { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => setConfirm({ id: row.id, title: row.title }) },
+                          ]}
                         />
                       </span>
                     </li>
@@ -465,6 +471,61 @@ function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; on
           })
         }}
       />
+      <Dialog
+        open={Boolean(rename)}
+        onClose={() => setRename(null)}
+        title="Rename conversation"
+        description="Give this conversation a clearer name."
+        width={400}
+        footer={
+          <>
+            <Button onClick={() => setRename(null)}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={renameThread.isPending}
+              disabled={!rename?.title.trim()}
+              onClick={() => {
+                if (!rename) return
+                renameThread.mutate(
+                  { id: rename.id, title: rename.title.trim() },
+                  {
+                    onSuccess: () => {
+                      setRename(null)
+                      toast('Conversation renamed')
+                    },
+                    onError: () => toast('Could not rename the conversation', 'danger'),
+                  },
+                )
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <Input
+          value={rename?.title ?? ''}
+          onChange={(e) => setRename((current) => (current ? { ...current, title: e.target.value } : current))}
+          maxLength={80}
+          autoFocus
+          aria-label="Conversation title"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && rename?.title.trim()) {
+              e.preventDefault()
+              renameThread.mutate(
+                { id: rename.id, title: rename.title.trim() },
+                {
+                  onSuccess: () => {
+                    setRename(null)
+                    toast('Conversation renamed')
+                  },
+                  onError: () => toast('Could not rename the conversation', 'danger'),
+                },
+              )
+            }
+          }}
+        />
+      </Dialog>
     </aside>
   )
 }
