@@ -9,6 +9,7 @@ import {
   Plus,
   Repeat,
   Settings as SettingsIcon,
+  Sparkles,
   Target,
   X,
 } from 'lucide-react'
@@ -45,6 +46,7 @@ const NAV = [
   { to: '/habits', label: 'Habits', icon: Repeat },
   { to: '/insights', label: 'Insights', icon: BarChart3 },
   { to: '/memory', label: 'Memory', icon: Brain },
+  { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
 ]
 
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {

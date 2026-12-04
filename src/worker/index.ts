@@ -5,6 +5,7 @@ import { authMode, requireUser } from './auth'
 import { requireDb } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
+import { selfAnalysis } from './routes/analysis'
 import { chat } from './routes/chat'
 import { checkins } from './routes/checkins'
 import { push } from './routes/push'
@@ -32,6 +33,7 @@ api.route('/goals', goals)
 api.route('/tasks', tasks)
 api.route('/habits', habits)
 api.route('/memory', memory)
+api.route('/self-analysis', selfAnalysis)
 api.route('/threads', threads)
 api.route('/chat', chat)
 api.route('/checkins', checkins)

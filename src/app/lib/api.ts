@@ -13,6 +13,7 @@ import type {
   Plan,
   Profile,
   Proposal,
+  SelfAnalysis,
   Task,
   Thread,
   ThreadPage,
@@ -96,6 +97,18 @@ export const useTimeline = () => useQuery({ queryKey: ['timeline'], queryFn: () 
 
 export const useHabits = () => useQuery({ queryKey: ['habits'], queryFn: () => api<{ items: Habit[] }>('/habits') })
 export const useMemory = () => useQuery({ queryKey: ['memory'], queryFn: () => api<{ profile: Profile; facts: Memory[] }>('/memory') })
+
+export type SelfAnalysisResponse = { analysis: SelfAnalysis | null }
+export const useSelfAnalysis = () =>
+  useQuery({ queryKey: ['self-analysis'], queryFn: () => api<SelfAnalysisResponse>('/self-analysis'), staleTime: 5 * 60_000 })
+
+export function useRunSelfAnalysis() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<SelfAnalysisResponse>('/self-analysis', { method: 'POST' }),
+    onSuccess: (data) => client.setQueryData(['self-analysis'], data),
+  })
+}
 
 export const useThreads = () => useQuery({ queryKey: ['threads'], queryFn: () => api<{ items: Thread[] }>('/threads') })
 export const useSearchThreads = (query: string) =>

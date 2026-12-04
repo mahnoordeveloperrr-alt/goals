@@ -269,6 +269,27 @@ export interface GoalDetail {
   tasks: Task[]
 }
 
+/** One point in the self-analysis. Evidence points at the data it came from. */
+export interface AnalysisItem {
+  title: string
+  detail: string
+  evidence: string
+}
+
+/** A behaviour that keeps a goal open, plus a way to interrupt it this week. */
+export interface BlockerItem extends AnalysisItem {
+  fix: string
+}
+
+export interface SelfAnalysis {
+  summary: string
+  strengths: AnalysisItem[]
+  weaknesses: AnalysisItem[]
+  blockers: BlockerItem[]
+  basis: { memories: number; goals: number; tasks: number; habits: number; checkins: number }
+  generatedAt: number
+}
+
 /** Server-sent events on POST /api/chat. */
 export type ChatStage = 'understanding' | 'strategizing' | 'explaining'
 export type ChatEvent =

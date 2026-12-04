@@ -138,6 +138,11 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS push_subs_owner ON push_subscriptions(owner_sub)`,
+  `CREATE TABLE IF NOT EXISTS self_analysis (
+    owner_sub TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    generated_at INTEGER NOT NULL
+  )`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()
