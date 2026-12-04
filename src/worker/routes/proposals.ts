@@ -31,6 +31,18 @@ proposals.post('/:id/approve', async (c) => {
   const payload = proposal.payload
   if (!payload) return c.json({ error: 'empty', message: 'This plan has nothing to apply.' }, 400)
 
+  // Work planned for goals that already exist carries the goal's title, not an
+  // id the agents never saw. Resolve those titles here so an approved plan
+  // lands inside the right goal instead of as unlinked tasks.
+  const goalRows = await db.prepare(`SELECT id, title FROM goals WHERE owner_sub = ?`).bind(owner).all()
+  const goalsByTitle = new Map<string, string>()
+  for (const goalRow of goalRows.results as Row[]) {
+    const title = String(goalRow.title ?? '').trim().toLowerCase()
+    if (title) goalsByTitle.set(title, String(goalRow.id))
+  }
+  const linkedGoal = (title?: string | null) => (title ? goalsByTitle.get(title.trim().toLowerCase()) ?? null : null)
+  const touched = new Set<string>()
+
   const statements: D1PreparedStatement[] = []
   const t = now()
   let goalId: string | null = null
@@ -39,6 +51,7 @@ proposals.post('/:id/approve', async (c) => {
 
   if (payload.goal) {
     goalId = id()
+    touched.add(goalId)
     statements.push(
       db
         .prepare(
@@ -51,13 +64,17 @@ proposals.post('/:id/approve', async (c) => {
 
   for (const milestone of payload.milestones ?? []) {
     const milestoneId = id()
+    const milestoneGoalId = goalId ?? linkedGoal(milestone.goalTitle)
+    if (milestoneGoalId) touched.add(milestoneGoalId)
     milestoneCount += 1
     statements.push(
       db
         .prepare(`INSERT INTO milestones (id, owner_sub, goal_id, title, detail, due_date, status, position, created_at) VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?)`)
-        .bind(milestoneId, owner, goalId, milestone.title, milestone.detail, milestone.dueDate, milestoneCount - 1, t),
+        .bind(milestoneId, owner, milestoneGoalId, milestone.title, milestone.detail, milestone.dueDate, milestoneCount - 1, t),
     )
     for (const task of milestone.tasks ?? []) {
+      const taskGoalId = milestoneGoalId ?? linkedGoal(task.goalTitle)
+      if (taskGoalId) touched.add(taskGoalId)
       taskCount += 1
       statements.push(
         db
@@ -65,11 +82,13 @@ proposals.post('/:id/approve', async (c) => {
             `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, status, priority, estimate_minutes, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
           )
-          .bind(id(), owner, goalId, milestoneId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
+          .bind(id(), owner, taskGoalId, milestoneId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
       )
     }
   }
   for (const task of payload.tasks ?? []) {
+    const taskGoalId = goalId ?? linkedGoal(task.goalTitle)
+    if (taskGoalId) touched.add(taskGoalId)
     taskCount += 1
     statements.push(
       db
@@ -77,7 +96,7 @@ proposals.post('/:id/approve', async (c) => {
           `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, status, priority, estimate_minutes, created_at)
            VALUES (?, ?, ?, NULL, ?, ?, ?, 'todo', ?, ?, ?)`,
         )
-        .bind(id(), owner, goalId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
+        .bind(id(), owner, taskGoalId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
     )
   }
 
@@ -86,7 +105,7 @@ proposals.post('/:id/approve', async (c) => {
     db.prepare(`UPDATE threads SET updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, proposal.threadId),
   )
   await db.batch(statements)
-  if (goalId) await recomputeGoal(db, owner, goalId)
+  for (const id of touched) await recomputeGoal(db, owner, id)
 
   c.header('Cache-Control', 'private, no-store')
   return c.json({ ok: true, goalId, created: { goals: goalId ? 1 : 0, milestones: milestoneCount, tasks: taskCount } })

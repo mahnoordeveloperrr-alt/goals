@@ -132,6 +132,8 @@ export interface StrategyTask {
   dueDate: string | null
   estimateMinutes: number | null
   priority: Priority
+  /** Exact title of an existing goal this work belongs to; null when unlinked. */
+  goalTitle?: string | null
 }
 
 export interface StrategyMilestone {
@@ -139,6 +141,8 @@ export interface StrategyMilestone {
   detail: string
   dueDate: string | null
   tasks: StrategyTask[]
+  /** Exact title of an existing goal this milestone belongs to; null when unlinked. */
+  goalTitle?: string | null
 }
 
 export interface StrategyGoal {

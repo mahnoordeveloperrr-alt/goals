@@ -240,6 +240,7 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
                     {index + 1}. {milestone.title}
                     {milestone.dueDate && <span className="ml-1.5 font-normal text-faint">{shortDate(milestone.dueDate)}</span>}
                   </p>
+                  {milestone.goalTitle && <p className="text-[10.5px] uppercase tracking-[0.06em] text-faint">{milestone.goalTitle}</p>}
                   <ul className="mt-1 space-y-0.5">
                     {milestone.tasks.map((task) => (
                       <li key={task.title} className="text-[12px] text-muted">
@@ -258,6 +259,7 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
                       <li key={task.title} className="text-[12px] text-muted">
                         · {task.title}
                         {task.dueDate && <span className="text-faint"> · {shortDate(task.dueDate)}</span>}
+                        {task.goalTitle && <span className="text-faint"> · {task.goalTitle}</span>}
                       </li>
                     ))}
                   </ul>

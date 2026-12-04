@@ -130,6 +130,7 @@ function parseTask(value: unknown): StrategyTask | null {
     dueDate: dateOrNull(raw.dueDate),
     estimateMinutes: numOrNull(raw.estimateMinutes),
     priority: oneOf(raw.priority, PRIORITIES, 'medium'),
+    goalTitle: s(raw.goalTitle, 120) || null,
   }
 }
 
@@ -141,7 +142,7 @@ function parseMilestone(value: unknown): StrategyMilestone | null {
   const tasks = Array.isArray(raw.tasks)
     ? raw.tasks.map(parseTask).filter((task): task is StrategyTask => Boolean(task)).slice(0, 4)
     : []
-  return { title, detail: s(raw.detail, 500), dueDate: dateOrNull(raw.dueDate), tasks }
+  return { title, detail: s(raw.detail, 500), dueDate: dateOrNull(raw.dueDate), tasks, goalTitle: s(raw.goalTitle, 120) || null }
 }
 
 function parseStrategy(raw: Record<string, unknown>): Strategy {
