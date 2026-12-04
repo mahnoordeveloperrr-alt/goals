@@ -396,12 +396,14 @@ function Milestones({ goalId, items }: { goalId: string; items: Milestone[] }) {
           </li>
         ))}
       </ul>
-      <div className="mt-3 flex gap-2">
-        <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Next checkpoint" maxLength={160} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-        <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="w-[140px] shrink-0" aria-label="Milestone date" />
-        <Button size="icon" aria-label="Add milestone" disabled={!title.trim()} loading={add.isPending} onClick={submit}>
-          <Plus />
-        </Button>
+      <div className="mt-3 space-y-2">
+        <div className="flex gap-2">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Next checkpoint" maxLength={160} onKeyDown={(e) => e.key === 'Enter' && submit()} />
+          <Button size="icon" aria-label="Add milestone" disabled={!title.trim()} loading={add.isPending} onClick={submit}>
+            <Plus />
+          </Button>
+        </div>
+        <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Milestone date" />
       </div>
     </section>
   )
