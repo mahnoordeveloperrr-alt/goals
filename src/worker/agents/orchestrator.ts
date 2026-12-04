@@ -248,10 +248,12 @@ export async function interpret(
 }
 
 /** Agent 2: turn the brief into dated, measurable work. */
-export async function strategize(env: Env, input: { brief: Brief; planningContext: string }): Promise<Strategy> {
+export async function strategize(env: Env, input: { brief: Brief; planningContext: string; focus?: string[] }): Promise<Strategy> {
+  const focus = input.focus?.filter(Boolean) ?? []
   const user = [
     `TODAY: ${todayKey()}`,
     `WORKSPACE STATE\n${input.planningContext}`,
+    focus.length ? `FOCUS GOALS — the goals they asked about, in this order. Use these exact titles in goalTitle, one milestone each, and plan nothing outside this list:\n${focus.map((title, i) => `${i + 1}. ${title}`).join('\n')}` : '',
     `BRIEF FROM THE INTERPRETER\n${briefText(input.brief)}`,
     input.brief.assumptions.length ? `The plan may rest on these assumptions; do not silently contradict them: ${input.brief.assumptions.join('; ')}` : '',
     'Return the JSON object now.',
@@ -261,8 +263,40 @@ export async function strategize(env: Env, input: { brief: Brief; planningContex
   return ask(
     env,
     { system: STRATEGIST_SYSTEM, user, maxTokens: AGENT_TOKENS.strategist, model: modelFor(env, 'strategist'), effort: 'medium' },
-    parseStrategy,
+    (raw) => bindFocus(parseStrategy(raw), focus),
   )
+}
+
+/**
+ * A plan for goals that already exist must land inside them. Titles are matched
+ * exactly, then loosely, and only handed out by position when the strategist
+ * produced exactly one milestone per focus goal.
+ */
+function bindFocus(strategy: Strategy, focus: string[]): Strategy {
+  if (!focus.length) return strategy
+  const oneToOne = strategy.milestones.length === focus.length
+  const match = (title: string | null | undefined): string | null => {
+    const wanted = (title ?? '').trim().toLowerCase()
+    if (!wanted) return null
+    const exact = focus.find((goal) => goal.trim().toLowerCase() === wanted)
+    if (exact) return exact
+    const loose = focus.find((goal) => {
+      const name = goal.trim().toLowerCase()
+      return name.includes(wanted) || wanted.includes(name)
+    })
+    return loose ?? null
+  }
+  const resolve = (title: string | null | undefined, index: number): string | null =>
+    match(title) ?? (oneToOne ? focus[index] ?? null : null)
+  return {
+    ...strategy,
+    goal: null,
+    milestones: strategy.milestones.map((milestone, index) => {
+      const goalTitle = resolve(milestone.goalTitle, index)
+      return { ...milestone, goalTitle, tasks: milestone.tasks.map((task) => ({ ...task, goalTitle })) }
+    }),
+    tasks: strategy.tasks.map((task) => ({ ...task, goalTitle: match(task.goalTitle) })),
+  }
 }
 
 /**

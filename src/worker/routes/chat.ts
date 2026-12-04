@@ -7,7 +7,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { todayKey } from '../../shared/dates'
-import type { ChatEvent, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
+import type { Brief, ChatEvent, Goal, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { explain, interpret, strategize } from '../agents/orchestrator'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
@@ -15,6 +15,7 @@ import type { AppContext } from '../env'
 import {
   buildContext,
   buildPlanningContext,
+  listGoals,
   listMemories,
   mapMessage,
   mapProposal,
@@ -22,6 +23,52 @@ import {
 } from '../store'
 
 export const chat = new Hono<AppContext>()
+
+// "Check my goals and make a plan for them" is a review of the workspace, not a
+// new ambition. Recognising it here means the plan is built from the goals that
+// actually exist, even when the model would rather ask what business to start.
+const GOALS_REVIEW = /\b(my|all|mere|meri|sab)\s+goals?\b|\bgoals?\s+(ko|check|review|plan)\b/i
+const REVIEW_VERB = /(check|review|plan|make|build|dekho|dekh|banao|bana|batao|analy)/i
+const isGoalsReview = (text: string) => GOALS_REVIEW.test(text) && REVIEW_VERB.test(text)
+
+const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
+
+/** The goals a review covers: open ones, most urgent first, at most five. */
+function focusGoals(goals: Goal[]): Goal[] {
+  return [...goals].sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9)).slice(0, 5)
+}
+
+function reviewBlock(goals: Goal[]): string {
+  const rows = goals.map((goal, index) => {
+    const open = goal.counts.tasks - goal.counts.tasksDone
+    return `${index + 1}. ${goal.title} [${goal.priority}, ${goal.progress}% done, ${open} open task${open === 1 ? '' : 's'}, target ${goal.targetDate ?? 'unset'}]`
+  })
+  return [
+    'THE PERSON IS ASKING ABOUT THE GOALS RECORDED IN THIS WORKSPACE, NOT REMEMBERED AMBITIONS.',
+    'They mean these, in priority order:',
+    ...rows,
+    'Write a brief for exactly these goals. Do not plan assets, purchases or side projects they did not record here. Cover at most five and put every unknown (price, industry, timeframe) into assumptions, not questions.',
+  ].join('\n')
+}
+
+/** Used only when the Interpreter still refuses to turn a review into a brief. */
+function reviewBrief(goals: Goal[]): Brief {
+  return {
+    objective: `A dated plan for these ${goals.length} goals: ${goals.map((goal) => goal.title).join(', ')}`,
+    why: '',
+    current_state: goals.map((goal) => `${goal.title}: ${goal.progress}% done, ${goal.counts.tasks - goal.counts.tasksDone} tasks open`).join('; '),
+    target_state: 'Every listed goal has dated next actions attached to it.',
+    confirmed: goals.map((goal) => goal.title).slice(0, 6),
+    assumptions: ['Unknown prices, industry and timeframes are assumed, not asked for'],
+    missing: goals.filter((goal) => !goal.targetDate).map((goal) => `target date for ${goal.title}`).slice(0, 6),
+    constraints: [],
+    resources: [],
+    success_metrics: ['At least one dated task exists for each listed goal'],
+    deadline: null,
+    priority: goals[0]?.priority ?? 'high',
+    horizon: 'quarter',
+  }
+}
 
 const CHECKINS: Record<string, { title: string; instruction: string }> = {
   daily: {
@@ -134,9 +181,12 @@ chat.post('/', async (c) => {
     .bind(userMessageId, owner, threadId, textOnly, userAt)
     .run()
 
+  const reviewGoals = !checkin && isGoalsReview(textOnly) ? focusGoals(await listGoals(db, owner, false)) : []
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
-    : enriched
+    : reviewGoals.length
+      ? `${enriched}\n\n${reviewBlock(reviewGoals)}`
+      : enriched
   const usage = { used: used + 1, limit: DAILY_MESSAGE_LIMIT, resetsAt: dayRange().end }
   inflight.set(owner, Date.now())
 
@@ -189,14 +239,19 @@ chat.post('/', async (c) => {
       const understanding = await interpret(c.env, { context, history, message: instruction })
       await remember(understanding.memory)
 
-      if (!understanding.brief) {
+      const brief = understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals) : null)
+
+      if (!brief) {
         await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
       } else {
-        const brief = understanding.brief
         await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
 
         await send({ type: 'stage', stage: 'strategizing' })
-        const strategy = await strategize(c.env, { brief, planningContext: await buildPlanningContext(db, owner) })
+        const strategy = await strategize(c.env, {
+          brief,
+          planningContext: await buildPlanningContext(db, owner),
+          focus: reviewGoals.map((goal) => goal.title),
+        })
         await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
         await send({ type: 'stage', stage: 'explaining' })
