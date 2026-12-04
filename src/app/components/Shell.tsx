@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   BarChart3,
   Brain,
+  CalendarCheck,
   CalendarDays,
   CalendarRange,
   Menu as MenuIcon,
@@ -41,6 +42,7 @@ import { Avatar, Button } from './ui'
 const NAV = [
   { to: '/', label: 'Coach', icon: MessageSquare, end: true },
   { to: '/goals', label: 'Goals', icon: Target },
+  { to: '/today', label: 'Today', icon: CalendarCheck },
   { to: '/plan', label: 'Plan', icon: CalendarDays },
   { to: '/timeline', label: 'Timeline', icon: CalendarRange },
   { to: '/habits', label: 'Habits', icon: Repeat },

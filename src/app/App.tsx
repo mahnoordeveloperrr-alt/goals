@@ -8,6 +8,7 @@ import { Goals } from './pages/Goals'
 import { GoalDetail } from './pages/GoalDetail'
 import { TimelinePage } from './pages/Timeline'
 import { Habits } from './pages/Habits'
+import { TodayPage } from './pages/Today'
 import { Insights } from './pages/Insights'
 import { MemoryPage } from './pages/Memory'
 import { PlanPage } from './pages/Plan'
@@ -25,6 +26,7 @@ export function App() {
             <Route element={<Shell />}>
               <Route index element={<Coach />} />
               <Route path="goals" element={<Goals />} />
+              <Route path="today" element={<TodayPage />} />
               <Route path="goals/:id" element={<GoalDetail />} />
               <Route path="timeline" element={<TimelinePage />} />
               <Route path="plan" element={<PlanPage />} />
