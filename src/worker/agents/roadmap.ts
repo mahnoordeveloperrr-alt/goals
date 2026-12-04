@@ -50,14 +50,16 @@ export async function buildHabitRoadmap(
     .filter(Boolean)
     .join('\n')
 
+  // The small interpreter model drifts off the habit entirely (a reading habit
+  // came back as a zikr ladder), so the roadmap is written by the stronger model.
   const text = await generateText(env, {
-    model: modelFor(env, 'interpreter'),
+    model: modelFor(env, 'strategist'),
     messages: [
       { role: 'system', content: SYSTEM },
       { role: 'user', content: user },
     ],
     maxTokens: AGENT_TOKENS.roadmap,
-    effort: 'low',
+    effort: 'medium',
   })
 
   const parsed = readObject(text)
