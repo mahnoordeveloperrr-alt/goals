@@ -135,7 +135,8 @@ async function failure(response: Response, env: Env): Promise<AiError> {
   if (status === 403) return new AiError('key_disabled', `The ${label} key is paused, disabled, or blocked in this region.`, 503)
   if (status === 404) return new AiError('model_unavailable', `This model is not available on ${label} right now. Try another.`, 503)
   if (status === 413) return new AiError('too_large', 'The request is too large for this model.', 400)
-  if (status === 429) return new AiError('busy', `${label} is rate-limiting this key. Try again in a moment.`, 429)
+  if (status === 429)
+    return new AiError('busy', `${label} allows only so many tokens a minute on this key and the turn needed more. Nothing was saved — wait about a minute, then send it again.`, 429)
   if (status === 400) return new AiError('refused', detail ? `The request was refused: ${detail}` : 'The request was refused.', 400)
   return new AiError('unavailable', 'The model is unavailable right now. Try again shortly.', 503)
 }
@@ -145,7 +146,10 @@ async function failure(response: Response, env: Env): Promise<AiError> {
  * answer is usually in `retry-after` or `x-ratelimit-reset-tokens` ("1.2s").
  */
 function retryDelay(response: Response, attempt: number): number {
-  const cap = 15_000
+  // Groq's per-minute window can need 30 to 60 seconds to refill. Capping the
+  // wait short made the old retries land inside the same dead minute and lose
+  // the turn anyway.
+  const cap = THROTTLE_CAP
   const header = response.headers.get('retry-after')
   if (header) {
     const seconds = Number(header)
@@ -155,7 +159,27 @@ function retryDelay(response: Response, attempt: number): number {
   }
   const reset = response.headers.get('x-ratelimit-reset-tokens')?.match(/^([\d.]+)s$/)
   if (reset) return Math.min(Math.max(Number(reset[1]) * 1_000, 500), cap)
-  return [1_500, 5_000, 10_000][Math.min(attempt, 2)]!
+  return [2_000, 15_000, 30_000][Math.min(attempt, 2)]!
+}
+
+const THROTTLE_CAP = 60_000
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Per-model "do not call before" time. Groq's limit is per model and the wait
+ * can run to a minute, so once a call is refused every later call to the same
+ * model — the explain step, the next turn, another request in this isolate —
+ * waits instead of walking into the same wall.
+ */
+const throttledUntil = new Map<string, number>()
+
+async function waitForSlot(model: string): Promise<void> {
+  const wait = (throttledUntil.get(model) ?? 0) - Date.now()
+  if (wait <= 0) {
+    throttledUntil.delete(model)
+    return
+  }
+  await sleep(Math.min(wait, THROTTLE_CAP))
 }
 
 /**
@@ -187,6 +211,8 @@ export async function* complete(
 
   let response!: Response
   for (let attempt = 0; ; attempt += 1) {
+    await waitForSlot(input.model)
+    if (input.signal?.aborted) return
     try {
       response = await fetch(`${apiBase(env)}/chat/completions`, {
         method: 'POST',
@@ -199,10 +225,12 @@ export async function* complete(
       if (timeout.aborted) throw new AiError('timeout', 'The model took too long to answer.', 504)
       throw new AiError('network', `Could not reach the ${PROVIDERS[provider].label} API.`, 503)
     }
-    if (response.status !== 429 || attempt >= 2) break
+    if (response.status !== 429) break
     const wait = retryDelay(response, attempt)
-    console.warn(`${PROVIDERS[provider].label} rate-limited this key; retrying in ${wait}ms (attempt ${attempt + 2} of 3).`)
-    await new Promise((resolve) => setTimeout(resolve, wait))
+    throttledUntil.set(input.model, Date.now() + wait)
+    if (attempt >= 3) break
+    console.warn(`${PROVIDERS[provider].label} rate-limited ${input.model}; retrying in ${wait}ms (attempt ${attempt + 2} of 4).`)
+    await sleep(wait)
     if (input.signal?.aborted) return
   }
   if (!response.ok) throw await failure(response, env)
