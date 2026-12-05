@@ -71,9 +71,26 @@ export function GoalDetail() {
         <div className="mt-3 rounded-card bg-surface p-5 shadow-card">
           <div className="flex flex-wrap items-center gap-2">
             <span className={cx('rounded-[7px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]', CATEGORY_TONE[goal.category] ?? CATEGORY_TONE.personal)}>{goal.category}</span>
-            <span className="flex items-center gap-1.5 text-[11px] capitalize text-faint">
+            <span className="flex items-center gap-1.5">
               <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
-              {goal.priority}
+              <Select
+                aria-label="Goal priority"
+                className="h-7 w-auto pl-2 pr-7 text-[11.5px] capitalize"
+                value={goal.priority}
+                onChange={(e) => {
+                  const priority = e.target.value
+                  updateGoal.mutate(
+                    { id: goal.id, patch: { priority } },
+                    { onSuccess: () => toast(`Priority set to ${priority}`), onError: () => toast('Could not change the priority', 'danger') },
+                  )
+                }}
+              >
+                {['low', 'medium', 'high', 'critical'].map((priority) => (
+                  <option key={priority} value={priority}>
+                    {titleCase(priority)} priority
+                  </option>
+                ))}
+              </Select>
             </span>
             <Badge tone={goal.status === 'active' ? 'success' : goal.status === 'archived' ? 'neutral' : goal.status === 'achieved' ? 'neutral' : 'warning'}>{titleCase(goal.status)}</Badge>
             <div className="ml-auto flex flex-wrap items-center gap-2">
