@@ -1,5 +1,5 @@
-import { ArrowUpRight, Plus, Target } from 'lucide-react'
-import { useState } from 'react'
+import { ArrowUpRight, ListChecks, Plus, Route, Target } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
@@ -122,6 +122,12 @@ export function Goals() {
 function GoalCard({ goal }: { goal: Goal }) {
   const doneSteps = goal.steps.filter((step) => step.done).length
   const nextStep = goal.steps.find((step) => !step.done)
+  // "Plan" is the roadmap the goal was broken into: roadmap steps first, then
+  // milestones for goals that only got milestones from the coach.
+  const planTotal = goal.steps.length || goal.counts.milestones
+  const planDone = goal.steps.length ? doneSteps : goal.counts.milestonesDone
+  const hasPlan = planTotal > 0
+  const hasTasks = goal.counts.tasks > 0
   return (
     <Link
       to={`/goals/${goal.id}`}
@@ -138,6 +144,20 @@ function GoalCard({ goal }: { goal: Goal }) {
       </div>
       <h3 className="mt-2.5 line-clamp-2 text-[14.5px] font-semibold leading-snug tracking-[-0.01em]">{goal.title}</h3>
       <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{goal.description || 'No description yet.'}</p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <StatusPill
+          ready={hasPlan}
+          icon={<Route className="size-3" />}
+          label={hasPlan ? `Plan ${planDone}/${planTotal}` : 'No plan yet'}
+          title={hasPlan ? 'This goal has a roadmap or milestones' : 'No roadmap or milestones yet — draft one on the goal page'}
+        />
+        <StatusPill
+          ready={hasTasks}
+          icon={<ListChecks className="size-3" />}
+          label={hasTasks ? `Tasks ${goal.counts.tasksDone}/${goal.counts.tasks}` : 'No tasks yet'}
+          title={hasTasks ? 'Tasks exist for this goal' : 'No tasks scheduled for this goal yet'}
+        />
+      </div>
       <div className="mt-auto pt-3">
         <Progress value={goal.progress} tone={goal.status === 'achieved' ? 'success' : 'accent'} />
         <div className="mt-2 flex items-center justify-between text-[11.5px] text-faint">
@@ -149,14 +169,24 @@ function GoalCard({ goal }: { goal: Goal }) {
             <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />
           </span>
         </div>
-        {goal.steps.length > 0 && (
-          <p className="mt-1.5 truncate text-[10.5px] text-faint">
-            Roadmap {doneSteps}/{goal.steps.length}
-            {nextStep ? ` · next: ${nextStep.title}` : ' · complete'}
-          </p>
-        )}
+        {nextStep && <p className="mt-1.5 truncate text-[10.5px] text-faint">Next: {nextStep.title}</p>}
       </div>
     </Link>
+  )
+}
+
+function StatusPill({ ready, icon, label, title }: { ready: boolean; icon: ReactNode; label: string; title: string }) {
+  return (
+    <span
+      title={title}
+      className={cx(
+        'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums',
+        ready ? 'bg-success-soft text-success' : 'bg-surface-2 text-faint',
+      )}
+    >
+      {icon}
+      {label}
+    </span>
   )
 }
 
