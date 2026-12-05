@@ -31,6 +31,13 @@ const clampConfidence = (value: unknown): number => (typeof value === 'number' &
 const COMPACT_RETRY =
   'Your previous answer was cut off by the output limit. Return the same JSON object again, compactly: keep every string short, at most 3 milestones with 2 tasks each, at most 3 items per list, and no prose.'
 
+/**
+ * The person writes Roman Urdu, and the model keeps drifting into Devanagari
+ * when a message is about something religious or Indian. Say it every turn.
+ */
+const SCRIPT_RULE =
+  'SCRIPT: the person writes in Latin letters (Roman Urdu or English). Write every field in that same language, in Latin letters only — no Devanagari, Arabic or Urdu script anywhere.'
+
 /** Models wrap JSON in fences or a sentence; take the object and be strict after that. */
 function readObject(text: string): Record<string, unknown> {
   const cleaned = text.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim()
@@ -229,6 +236,7 @@ export async function interpret(
     `WORKSPACE CONTEXT\n${input.context}`,
     transcript ? `RECENT CONVERSATION\n${transcript}` : '',
     `NEW MESSAGE FROM THE PERSON\n${input.message}`,
+    SCRIPT_RULE,
     'Return the JSON object now.',
   ]
     .filter(Boolean)
@@ -272,6 +280,7 @@ export async function strategize(env: Env, input: { brief: Brief; planningContex
     focus.length ? `FOCUS GOALS — the goals they asked about, in this order. Use these exact titles in goalTitle, one milestone each, and plan nothing outside this list:\n${focus.map((title, i) => `${i + 1}. ${title}`).join('\n')}` : '',
     `BRIEF FROM THE INTERPRETER\n${briefText(input.brief)}`,
     input.brief.assumptions.length ? `The plan may rest on these assumptions; do not silently contradict them: ${input.brief.assumptions.join('; ')}` : '',
+    SCRIPT_RULE,
     'Return the JSON object now.',
   ]
     .filter(Boolean)
@@ -348,6 +357,7 @@ export async function explain(env: Env, input: { brief: Brief; strategy: Strateg
     `PERSON'S CONTEXT\n${input.context}`,
     `BRIEF\n${briefText(input.brief)}`,
     `AGENT 2 RESULT\n${JSON.stringify(explainInput(input.strategy))}`,
+    SCRIPT_RULE,
     'Return the JSON object now.',
   ].join('\n\n')
   return ask(env, { system: EXPLAIN_SYSTEM, user, maxTokens: AGENT_TOKENS.explain, model: modelFor(env, 'interpreter'), effort: 'low' }, (raw) => {

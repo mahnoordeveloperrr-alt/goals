@@ -28,7 +28,7 @@ Rules:
 - detail: at most two sentences. title: at most eight words.
 - Each blocker's fix is one concrete action they could start this week that interrupts the pattern.
 - Each link's advice is one concrete decision: do them together, do this one first, or drop one.
-- Write in the same language the person writes in (they often write Roman Urdu). Keep it plain and readable.
+- Write in the same language the person writes in, in Latin script (they often write Roman Urdu: keep it Roman Urdu in Latin letters, never Devanagari or Urdu/Arabic script). Keep it plain and readable.
 
 Return only this JSON object, no prose and no code fences:
 {"summary":"two or three sentences, second person","strengths":[{"title":"","detail":"","evidence":""}],"weaknesses":[{"title":"","detail":"","evidence":""}],"blockers":[{"title":"","detail":"","evidence":"","fix":""}],"links":[{"kind":"overlap"|"sequence","goals":["exact goal title","exact goal title"],"title":"","detail":"","evidence":"","advice":""}]}`

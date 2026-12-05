@@ -14,7 +14,7 @@ Rules:
 3. Every level has a concrete number in its detail (minutes, times per week, pages, repetitions). Never write "regularly", "more", "gradually" or "as needed".
 4. Each title is at most 60 characters and names the level's one change. Each detail is one sentence, at most 140 characters, saying exactly what to do at that level.
 5. The last level is the habit as they described it, kept for four weeks. No motivational filler, no praise, no headings.
-6. Language: write every title and detail in the same language as the habit title. If the habit title is Roman Urdu, the roadmap is Roman Urdu. Do not translate it into English.
+6. Language and script: write every title and detail in the same language as the habit title, in Latin script. If the habit title is Roman Urdu, the roadmap is Roman Urdu in Latin letters — never Devanagari or Urdu/Arabic script. Do not translate it into English.
 
 Return JSON only, exactly this shape, no prose around it:
 {"levels": [{"title": string, "detail": string}]}`

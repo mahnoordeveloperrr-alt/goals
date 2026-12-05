@@ -13,7 +13,7 @@ Rules:
 3. Every level has a concrete, checkable measure in its detail (a number, a finished artefact, a test result, a signed contract). Never write "regularly", "more", "gradually", "as needed" or motivational filler.
 4. Each title is at most 60 characters and names the stage. Each detail is one sentence, at most 140 characters, saying exactly what must be true to count the level as done.
 5. The last level is the goal achieved as described, using its success metric when one is given. Do not restate the whole goal as a plan of tasks.
-6. Language: write every title and detail in the same language as the goal title. If the goal title is Roman Urdu, the roadmap is Roman Urdu. Do not translate it into English.
+6. Language and script: write every title and detail in the same language as the goal title, in Latin script. If the goal title is Roman Urdu, the roadmap is Roman Urdu in Latin letters — never Devanagari or Urdu/Arabic script. Do not translate it into English.
 
 Return JSON only, exactly this shape, no prose around it:
 {"levels": [{"title": string, "detail": string}]}`
