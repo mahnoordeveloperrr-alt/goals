@@ -3,7 +3,7 @@
 // chat transcript; the brief is the entire handoff, so a bad brief is a bug we
 // can see and fix rather than a vibe.
 
-import { AGENT_TOKENS, type ModelId } from '../../shared/config'
+import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
 import { isDateKey, todayKey } from '../../shared/dates'
 import type { Brief, Confidence, MemoryKind, Strategy, StrategyMilestone, StrategyTask } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage, type Effort } from '../ai'
@@ -27,6 +27,9 @@ const numOrNull = (value: unknown): number | null => (typeof value === 'number' 
 /** Dates the agents invent in the past would make the plan look broken. */
 const dateOrNull = (value: unknown): string | null => (isDateKey(value) && value >= todayKey() ? value : null)
 const clampConfidence = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0.5)
+/** Sent when an answer hit the output limit: same JSON, less of it. */
+const COMPACT_RETRY =
+  'Your previous answer was cut off by the output limit. Return the same JSON object again, compactly: keep every string short, at most 3 milestones with 2 tasks each, at most 3 items per list, and no prose.'
 
 /** Models wrap JSON in fences or a sentence; take the object and be strict after that. */
 function readObject(text: string): Record<string, unknown> {
@@ -62,18 +65,31 @@ async function ask<T>(
     { role: 'system', content: input.system },
     { role: 'user', content: input.user },
   ]
-  const run = (model: ModelId) => generateText(env, { model, messages: base, maxTokens: input.maxTokens, effort: input.effort })
+  const run = (model: ModelId, maxTokens = input.maxTokens, extra?: string) =>
+    generateText(env, {
+      model,
+      messages: extra ? [...base, { role: 'user', content: extra }] : base,
+      maxTokens,
+      effort: input.effort,
+    })
   let model = input.model
   let raw: string
   try {
     raw = await run(model)
   } catch (error) {
-    const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
-    const fallback = fallbackModel(env, model)
-    if (!unavailable || fallback === model) throw error
-    console.warn(`Model ${model} is not available on this key; falling back to ${fallback}.`)
-    model = fallback
-    raw = await run(model)
+    if (error instanceof AiError && error.code === 'truncated') {
+      // A plan covering many goals can outgrow the output budget. Ask again with
+      // more room and a smaller shape rather than failing the whole turn.
+      console.warn(`The ${model} answer was cut off at ${input.maxTokens} tokens; retrying with a compact shape.`)
+      raw = await run(model, Math.min(input.maxTokens * 2, AGENT_RETRY_TOKENS), COMPACT_RETRY)
+    } else {
+      const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
+      const fallback = fallbackModel(env, model)
+      if (!unavailable || fallback === model) throw error
+      console.warn(`Model ${model} is not available on this key; falling back to ${fallback}.`)
+      model = fallback
+      raw = await run(model)
+    }
   }
   try {
     return parse(readObject(raw))

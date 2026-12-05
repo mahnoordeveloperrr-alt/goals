@@ -131,6 +131,12 @@ export const MAX_OUTPUT_TOKENS = 2_048
  */
 export const AGENT_TOKENS = { interpreter: 1_100, strategist: 4_096, explain: 1_100, analyst: 3_200, roadmap: 2_400, goalRoadmap: 2_400 }
 /**
+ * Ceiling for the one retry after a cut-off answer. A big plan (several goals,
+ * each with milestones and tasks) can outgrow its budget, and failing the whole
+ * turn for that is wrong: retry with more room and a compact shape instead.
+ */
+export const AGENT_RETRY_TOKENS = 8_192
+/**
  * Called by Settings → Test connection; one tiny request, not a real turn.
  * Reasoning models spend the first tokens thinking, so this must be larger than
  * the one-word answer or the probe comes back empty.

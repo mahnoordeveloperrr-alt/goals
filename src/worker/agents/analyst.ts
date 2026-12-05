@@ -3,7 +3,7 @@
 // It looks across memory, goals and actual work, so it is its own call rather
 // than an extra turn in the two-agent loop.
 
-import { AGENT_TOKENS, type ModelId } from '../../shared/config'
+import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
 import type { AnalysisItem, BlockerItem, SelfAnalysis } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
@@ -108,12 +108,24 @@ export async function analyseSelf(env: Env, input: { context: string }): Promise
   try {
     raw = await run(model)
   } catch (error) {
-    const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
-    const fallback = fallbackModel(env, model)
-    if (!unavailable || fallback === model) throw error
-    console.warn(`Model ${model} is not available on this key; falling back to ${fallback}.`)
-    model = fallback
-    raw = await run(model)
+    if (error instanceof AiError && error.code === 'truncated') {
+      // A full workspace produces a long analysis; ask again with more room and
+      // a smaller shape instead of failing the whole request.
+      console.warn(`The ${model} analysis was cut off at ${AGENT_TOKENS.analyst} tokens; retrying with a compact shape.`)
+      raw = await generateText(env, {
+        model,
+        messages: [...base, { role: 'user', content: 'Your previous answer was cut off by the output limit. Return the same JSON object again, compactly: at most 3 items per list, every string short, no prose.' }],
+        maxTokens: Math.min(AGENT_TOKENS.analyst * 2, AGENT_RETRY_TOKENS),
+        effort: 'medium',
+      })
+    } else {
+      const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
+      const fallback = fallbackModel(env, model)
+      if (!unavailable || fallback === model) throw error
+      console.warn(`Model ${model} is not available on this key; falling back to ${fallback}.`)
+      model = fallback
+      raw = await run(model)
+    }
   }
   try {
     return parse(readObject(raw))
