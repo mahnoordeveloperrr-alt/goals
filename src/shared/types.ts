@@ -305,11 +305,23 @@ export interface BlockerItem extends AnalysisItem {
   fix: string
 }
 
+/**
+ * How two goals relate: `overlap` when the same work advances both, `sequence`
+ * when one cannot start or succeed until the other is done.
+ */
+export interface GoalLink extends AnalysisItem {
+  kind: 'overlap' | 'sequence'
+  /** Exact goal titles this link is about. */
+  goals: string[]
+  advice: string
+}
+
 export interface SelfAnalysis {
   summary: string
   strengths: AnalysisItem[]
   weaknesses: AnalysisItem[]
   blockers: BlockerItem[]
+  links: GoalLink[]
   basis: { memories: number; goals: number; tasks: number; habits: number; checkins: number }
   generatedAt: number
 }

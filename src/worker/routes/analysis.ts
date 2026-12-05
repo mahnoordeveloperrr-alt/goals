@@ -1,6 +1,7 @@
-// GET/POST /api/self-analysis: strengths, weaknesses and the behaviours that
-// keep a goal open. Reading is stored so the page opens for free; generating is
-// one model call over everything the workspace already knows.
+// GET/POST /api/self-analysis: strengths, weaknesses, the behaviours that keep
+// a goal open, and how the goals relate (overlap or one gating the next).
+// Reading is stored so the page opens for free; generating is one model call
+// over everything the workspace already knows.
 
 import { Hono } from 'hono'
 
@@ -12,7 +13,7 @@ import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
 import { now } from '../db'
 import type { AppContext } from '../env'
-import { getProfile, listGoals, listHabits, listMemories, listTasks } from '../store'
+import { getProfile, listGoals, listHabits, listMemories, listMilestones, listTasks } from '../store'
 
 export const selfAnalysis = new Hono<AppContext>()
 
@@ -48,12 +49,13 @@ selfAnalysis.post('/', async (c) => {
     )
   }
 
-  const [profile, memories, goals, tasks, habits, notes, pending] = await Promise.all([
+  const [profile, memories, goals, tasks, habits, milestones, notes, pending] = await Promise.all([
     getProfile(db, owner),
     listMemories(db, owner, 60),
     listGoals(db, owner, false),
     listTasks(db, owner, { limit: 500 }),
     listHabits(db, owner),
+    listMilestones(db, owner),
     db
       .prepare(`SELECT content, created_at FROM chat_messages WHERE owner_sub = ? AND role = 'user' ORDER BY created_at DESC LIMIT 12`)
       .bind(owner)
@@ -97,14 +99,20 @@ selfAnalysis.post('/', async (c) => {
     )
   }
   if (goals.length) {
+    // Descriptions and open milestones are what make overlap and dependency
+    // visible; a bare title and progress bar cannot support either claim.
     lines.push(
       `GOALS:\n${goals
         .slice(0, 12)
-        .map(
-          (goal) =>
-            `- ${goal.title} | ${goal.status} | ${goal.horizon} | ${goal.priority} | target ${goal.targetDate ?? 'unset'} | ${goal.progress}% | ${goal.counts.tasksDone}/${goal.counts.tasks} tasks done${goal.successMetric ? ` | measure: ${goal.successMetric}` : ''}`,
-        )
-        .join('\n')}`,
+        .map((goal) => {
+          const about = goal.description.replace(/\s+/g, ' ').trim().slice(0, 220)
+          const next = milestones
+            .filter((milestone) => milestone.goalId === goal.id && milestone.status !== 'done')
+            .slice(0, 3)
+            .map((milestone) => milestone.title)
+          return `- ${goal.title} | ${goal.status} | ${goal.horizon} | ${goal.priority} | target ${goal.targetDate ?? 'unset'} | ${goal.progress}% | ${goal.counts.tasksDone}/${goal.counts.tasks} tasks done${goal.successMetric ? ` | measure: ${goal.successMetric}` : ''}${about ? ` | about: ${about}` : ''}${next.length ? ` | next milestones: ${next.join('; ')}` : ''}`
+        })
+        .join('\n')}\n\nThese goals may overlap or depend on each other. Compare them as pairs before writing the links list.`,
     )
   } else {
     lines.push('GOALS: none in the workspace yet.')

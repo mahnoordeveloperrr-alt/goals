@@ -429,6 +429,7 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
     lines.push(
       [
         `Goal: ${goal.title} (${goal.status}, ${goal.horizon}, ${goal.priority}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
+        goal.description ? `About: ${goal.description.replace(/\s+/g, ' ').trim().slice(0, 220)}` : '',
         goal.successMetric ? `Measure: ${goal.successMetric}` : '',
         done.length ? `Done recently: ${done.slice(0, 4).map((t) => t.title).join('; ')}` : '',
         open.length ? `Still open: ${open.slice(0, 6).map((t) => `${t.title}${t.dueDate ? ` (${t.dueDate})` : ''}`).join('; ')}` : '',

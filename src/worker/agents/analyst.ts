@@ -4,7 +4,7 @@
 // than an extra turn in the two-agent loop.
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
-import type { AnalysisItem, BlockerItem, SelfAnalysis } from '../../shared/types'
+import type { AnalysisItem, BlockerItem, GoalLink, SelfAnalysis } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
 
@@ -15,18 +15,23 @@ Tell them three things:
 1. STRENGTHS — what they already have going for them: skills, assets, mindset, habits and resources visible in the data.
 2. WEAKNESSES — gaps in capability, resources, knowledge or plan quality that will hold them back.
 3. BLOCKERS — the things THEY DO, or keep not doing, that stop their goals from closing. Behaviour only: restarting plans instead of finishing, chasing a new idea every week, over-planning, avoiding the first scary step, setting a timeline the numbers cannot support, not recording progress. Not "no money" unless the data shows they keep refusing paid work.
+4. LINKS — how the goals relate to each other. Two kinds, and only when the data supports them:
+   - overlap: the same work, skill, time, money or audience advances both goals, so one plan already moves the other ("Learn Spanish" and "Move to Madrid" both need the same study hours; "Launch store" and "Build audience" share the same content). Sharing a category is not overlap.
+   - sequence: one goal realistically cannot start or succeed until the other is finished or has reached its next milestone ("Save the deposit" before "Buy the flat"; "Finish portfolio" before "Apply to clients"). A nice order is not a dependency.
+   Name both goals with their exact titles from the data. Every link says what to do about it: merge the shared work, or the order to follow and what proves the first goal is done. Report at most four links, and return an empty list when the data does not support one — inventing a link is worse than showing none.
 
 Rules:
 - Use only the data given. Every item needs evidence: a short quote or a concrete number from the data. If the support is thin, say so in that item's evidence.
 - Never invent facts, numbers or diagnoses.
 - Be direct but not cruel. No flattery and no generic advice ("work harder", "stay consistent") unless it is tied to specific evidence.
-- 3 to 5 items per section. Fewer, sharper items beat filler.
+- 3 to 5 items per section; 0 to 4 links. Fewer, sharper items beat filler.
 - detail: at most two sentences. title: at most eight words.
 - Each blocker's fix is one concrete action they could start this week that interrupts the pattern.
+- Each link's advice is one concrete decision: do them together, do this one first, or drop one.
 - Write in the same language the person writes in (they often write Roman Urdu). Keep it plain and readable.
 
 Return only this JSON object, no prose and no code fences:
-{"summary":"two or three sentences, second person","strengths":[{"title":"","detail":"","evidence":""}],"weaknesses":[{"title":"","detail":"","evidence":""}],"blockers":[{"title":"","detail":"","evidence":"","fix":""}]}`
+{"summary":"two or three sentences, second person","strengths":[{"title":"","detail":"","evidence":""}],"weaknesses":[{"title":"","detail":"","evidence":""}],"blockers":[{"title":"","detail":"","evidence":"","fix":""}],"links":[{"kind":"overlap"|"sequence","goals":["exact goal title","exact goal title"],"title":"","detail":"","evidence":"","advice":""}]}`
 
 const s = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
@@ -78,17 +83,36 @@ function parseBlockers(value: unknown, limit = 5): BlockerItem[] {
     .slice(0, limit)
 }
 
-type Result = Pick<SelfAnalysis, 'summary' | 'strengths' | 'weaknesses' | 'blockers'>
+function parseLinks(value: unknown, limit = 4): GoalLink[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item) => {
+      if (!item || typeof item !== 'object') return null
+      const row = item as Record<string, unknown>
+      const title = s(row.title, 90)
+      const kind = row.kind === 'overlap' ? 'overlap' : row.kind === 'sequence' ? 'sequence' : null
+      if (!title || !kind) return null
+      const goals = Array.isArray(row.goals) ? row.goals.map((goal) => s(goal, 80)).filter(Boolean).slice(0, 3) : []
+      // A link that does not name the goals it connects cannot be shown against them.
+      if (goals.length < 2) return null
+      return { kind, goals, title, detail: s(row.detail, 500), evidence: s(row.evidence, 260), advice: s(row.advice, 320) }
+    })
+    .filter((item): item is GoalLink => Boolean(item))
+    .slice(0, limit)
+}
+
+type Result = Pick<SelfAnalysis, 'summary' | 'strengths' | 'weaknesses' | 'blockers' | 'links'>
 
 function parse(raw: Record<string, unknown>): Result {
   const summary = s(raw.summary, 900)
   const strengths = parseItems(raw.strengths)
   const weaknesses = parseItems(raw.weaknesses)
   const blockers = parseBlockers(raw.blockers)
-  if (!summary || (!strengths.length && !weaknesses.length && !blockers.length)) {
+  const links = parseLinks(raw.links)
+  if (!summary || (!strengths.length && !weaknesses.length && !blockers.length && !links.length)) {
     throw new AiError('malformed', 'The analysis came back empty. Try again.', 502)
   }
-  return { summary, strengths, weaknesses, blockers }
+  return { summary, strengths, weaknesses, blockers, links }
 }
 
 /**
