@@ -259,7 +259,9 @@ export async function interpret(
           .filter((item): item is { kind: MemoryKind; content: string; confidence: Confidence } => Boolean(item))
           .slice(0, 6)
       : []
-    const reply = s(raw.reply, 3_000)
+    // Answers carry real content now (a dua's text, a template's rows), so they
+    // get more room than a status line.
+    const reply = s(raw.reply, 4_000)
     if (!reply) throw new AiError('malformed', 'The Interpreter had nothing to say. Try again.', 502)
     return {
       reply,
