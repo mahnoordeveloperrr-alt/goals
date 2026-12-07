@@ -2,9 +2,10 @@ import { Hono, type Context } from 'hono'
 
 import type { Goal, GoalTrack } from '../../shared/types'
 
-import { AiError } from '../ai'
+import { AiError, aiConfigured } from '../ai'
 import { buildGoalRoadmap } from '../agents/goalRoadmap'
 import { classifyGoalTracks } from '../agents/tagGoals'
+import { refreshSkills } from './skills'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
@@ -164,6 +165,16 @@ goals.patch('/:id', async (c) => {
       goalId,
     )
     .run()
+  // Finishing a goal is what writes a new talent into the record, so it is
+  // re-read in the background instead of waiting to be asked.
+  if (input.status === 'achieved' && String(existing.status) !== 'achieved' && aiConfigured(c.env)) {
+    const run = refreshSkills(c.env, db, owner).catch((error) => console.warn('Skill record refresh failed:', error))
+    try {
+      c.executionCtx.waitUntil(run)
+    } catch {
+      void run
+    }
+  }
   // Editing the words can change what blocks the goal, so the tag is read again.
   if (input.title !== undefined || input.description !== undefined) {
     tagInBackground(c, db, owner, { id: goalId, title, description, track: String(existing.track ?? 'free') })

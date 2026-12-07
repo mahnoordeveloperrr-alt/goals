@@ -13,6 +13,7 @@ import { Insights } from './pages/Insights'
 import { MemoryPage } from './pages/Memory'
 import { PlanPage } from './pages/Plan'
 import { SelfAnalysisPage } from './pages/SelfAnalysis'
+import { SkillsPage } from './pages/Skills'
 import { Settings } from './pages/Settings'
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
@@ -34,6 +35,7 @@ export function App() {
               <Route path="insights" element={<Insights />} />
               <Route path="memory" element={<MemoryPage />} />
               <Route path="analysis" element={<SelfAnalysisPage />} />
+              <Route path="skills" element={<SkillsPage />} />
               <Route path="settings" element={<Settings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

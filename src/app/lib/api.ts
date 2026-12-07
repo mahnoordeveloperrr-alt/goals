@@ -15,6 +15,9 @@ import type {
   Profile,
   Proposal,
   SelfAnalysis,
+  Skill,
+  SkillBoard,
+  SkillRecord,
   Task,
   Thread,
   ThreadPage,
@@ -116,6 +119,45 @@ export function useClearSelfAnalysis() {
   return useMutation({
     mutationFn: () => api<SelfAnalysisResponse>('/self-analysis', { method: 'DELETE' }),
     onSuccess: (data) => client.setQueryData(['self-analysis'], data),
+  })
+}
+
+// --- Skills & talent ------------------------------------------------------
+
+export const useSkills = () =>
+  useQuery({ queryKey: ['skills'], queryFn: () => api<SkillBoard>('/skills'), staleTime: 60_000 })
+
+export function useRefreshSkills() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<SkillBoard>('/skills/refresh', { method: 'POST' }),
+    onSuccess: (data) => client.setQueryData(['skills'], data),
+  })
+}
+
+export function useAddSkill() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { name: string; category?: string; level?: string; earns?: string; earningNote?: string; evidence?: string }) =>
+      api<{ skills: Skill[] }>('/skills', { method: 'POST', json: input }),
+    onSuccess: ({ skills }) => client.setQueryData<SkillBoard>(['skills'], (data) => (data ? { ...data, skills } : data)),
+  })
+}
+
+export function useDeleteSkill() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<{ skills: Skill[] }>(`/skills/${id}`, { method: 'DELETE' }),
+    onSuccess: ({ skills }) => client.setQueryData<SkillBoard>(['skills'], (data) => (data ? { ...data, skills } : data)),
+  })
+}
+
+export function useSaveFollowers() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (followers: { platform: string; handle: string; count: number }[]) =>
+      api<{ record: SkillRecord; skills: Skill[] }>('/skills/followers', { method: 'PUT', json: { followers } }),
+    onSuccess: (data) => client.setQueryData<SkillBoard>(['skills'], data),
   })
 }
 

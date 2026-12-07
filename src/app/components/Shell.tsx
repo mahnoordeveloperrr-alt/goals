@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
+  Award,
   BarChart3,
   Brain,
   CalendarCheck,
@@ -49,6 +50,7 @@ const NAV = [
   { to: '/insights', label: 'Insights', icon: BarChart3 },
   { to: '/memory', label: 'Memory', icon: Brain },
   { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
+  { to: '/skills', label: 'Skills', icon: Award },
 ]
 
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {

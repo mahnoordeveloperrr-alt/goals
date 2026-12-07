@@ -338,6 +338,60 @@ export interface SelfAnalysis {
   generatedAt: number
 }
 
+/** How good they actually are at a skill, judged from recorded work. */
+export type SkillLevel = 'learning' | 'practising' | 'solid' | 'expert'
+/** Whether the skill can be paid for now, soon, or not yet. */
+export type SkillEarns = 'now' | 'soon' | 'no'
+
+/** One thing they can do, with the work that proves it. */
+export interface Skill {
+  id: string
+  name: string
+  category: string
+  level: SkillLevel
+  earns: SkillEarns
+  /** What to sell, and who buys it. Empty when it is not sellable yet. */
+  earningNote: string
+  evidence: string
+  /** Exact title of the goal that produced or exercises it, or ''. */
+  sourceGoal: string
+  /** `manual` rows are theirs and survive every re-analysis. */
+  origin: 'ai' | 'manual'
+  firstSeenAt: number
+  updatedAt: number
+}
+
+/** A capability a finished goal produced. */
+export interface TalentUnlock {
+  talent: string
+  goal: string
+  detail: string
+}
+
+/** One audience they already have, entered by them. */
+export interface FollowerAccount {
+  platform: string
+  handle: string
+  count: number
+}
+
+/** The analysis half of the talent record: talents, unlocks, next step, audience. */
+export interface SkillRecord {
+  summary: string
+  talents: AnalysisItem[]
+  unlocked: TalentUnlock[]
+  next: AnalysisItem | null
+  followers: FollowerAccount[]
+  basis: { goals: number; achieved: number; tasksDone: number; memories: number; followers: number }
+  /** 0 means the record holds followers but has never been analysed. */
+  generatedAt: number
+}
+
+export interface SkillBoard {
+  record: SkillRecord | null
+  skills: Skill[]
+}
+
 /** Server-sent events on POST /api/chat. */
 export type ChatStage = 'understanding' | 'strategizing' | 'explaining'
 export type ChatEvent =

@@ -342,6 +342,59 @@ export async function listMemories(db: D1Database, owner: string, limit = 60): P
 }
 
 /**
+ * The talent record as one short block for the Interpreter, so the coach knows
+ * what they can already do, which finished goal added a talent, what could be
+ * paid for now and how big their audience is.
+ */
+async function talentContext(db: D1Database, owner: string): Promise<string> {
+  const [recordRow, rows] = await Promise.all([
+    db.prepare(`SELECT body FROM skill_record WHERE owner_sub = ?`).bind(owner).first<Row>(),
+    db
+      .prepare(
+        `SELECT name, level, earns FROM skills WHERE owner_sub = ?
+         ORDER BY CASE earns WHEN 'now' THEN 0 WHEN 'soon' THEN 1 ELSE 2 END, updated_at DESC LIMIT 12`,
+      )
+      .bind(owner)
+      .all(),
+  ])
+  const skillRows = rows.results as Row[]
+  let record: Record<string, unknown> | null = null
+  if (recordRow && typeof recordRow.body === 'string') {
+    try {
+      record = JSON.parse(recordRow.body) as Record<string, unknown>
+    } catch {
+      record = null
+    }
+  }
+  if (!skillRows.length && !record) return ''
+  const lines = [
+    'Their talent record (written from work they actually recorded; use it when they ask what they are good at, what they could earn from, or about their audience, and point them to Skills to keep it current):',
+  ]
+  if (record && typeof record.summary === 'string' && record.summary.trim()) lines.push(record.summary.trim())
+  if (skillRows.length) {
+    lines.push(
+      `Skills: ${skillRows
+        .map((row) => `${str(row.name)} (${str(row.level)}, ${str(row.earns) === 'now' ? 'can earn now' : str(row.earns) === 'soon' ? 'close to earning' : 'not earning yet'})`)
+        .join('; ')}`,
+    )
+  }
+  const unlocked = record && Array.isArray(record.unlocked) ? record.unlocked : []
+  const credit = unlocked
+    .map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>) : null))
+    .filter((item): item is Record<string, unknown> => Boolean(item))
+    .slice(0, 4)
+    .map((item) => `${str(item.talent)} (from finishing ${str(item.goal)})`)
+  if (credit.length) lines.push(`Talents a finished goal added: ${credit.join('; ')}`)
+  const followers = record && Array.isArray(record.followers) ? record.followers : []
+  const accounts = followers
+    .map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>) : null))
+    .filter((item): item is Record<string, unknown> => Boolean(item))
+    .map((item) => `${str(item.platform)}${str(item.handle) ? ` @${str(item.handle)}` : ''}: ${num(item.count)}`)
+  if (accounts.length) lines.push(`Followers: ${accounts.join(', ')}`)
+  return lines.join('\n')
+}
+
+/**
  * The Interpreter's view of the person: durable context, the goals that are
  * still open, the next two weeks of work, and habit consistency. Rendered as
  * text because that is what goes into the prompt; kept bounded so it is cheap.
@@ -366,6 +419,8 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
         .join('\n')}`,
     )
   }
+  const talent = await talentContext(db, owner)
+  if (talent) lines.push(talent)
   if (goals.length) {
     const detail = await Promise.all(
       goals.slice(0, 8).map(async (goal) => {

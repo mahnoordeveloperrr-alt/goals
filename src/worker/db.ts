@@ -166,6 +166,26 @@ const SCHEMA = [
     body TEXT NOT NULL,
     generated_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS skills (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'craft',
+    level TEXT NOT NULL DEFAULT 'learning',
+    earns TEXT NOT NULL DEFAULT 'no',
+    earning_note TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    source_goal TEXT NOT NULL DEFAULT '',
+    origin TEXT NOT NULL DEFAULT 'ai',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS skills_owner ON skills(owner_sub, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS skill_record (
+    owner_sub TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    generated_at INTEGER NOT NULL
+  )`,
 ]
 
 /**
