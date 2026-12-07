@@ -1,27 +1,26 @@
-import { AlarmClock, ArrowUpRight, Clock, Coins, ListChecks, Plus, Route, Sparkles, Target } from 'lucide-react'
+import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Target } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
-import type { Goal, GoalTrack } from '../../shared/types'
+import type { Goal, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals } from '../lib/api'
-import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_META, TRACK_ORDER, titleCase } from '../lib/format'
+import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
 type Filter = 'active' | 'paused' | 'achieved' | 'archived' | 'all'
 
-// Dark bands for the three tracks: same in both themes, so the category reads
-// before any card does.
-const TRACK_TONE: Record<GoalTrack, { band: string; icon: typeof Coins }> = {
-  money: { band: 'bg-[#38230a] text-[#f7ce87]', icon: Coins },
-  free: { band: 'bg-[#0f2a1b] text-[#a9e3bd]', icon: Clock },
-  timed: { band: 'bg-[#1e2530] text-[#bdd1e7]', icon: AlarmClock },
+// Dark bands for the priority groups: same in both themes, so the order of
+// importance reads before any card does.
+const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low']
+const PRIORITY_GROUP: Record<Priority, { label: string; band: string; dot: string }> = {
+  critical: { label: 'Critical', band: 'bg-[#3b1013] text-[#ffc4b8]', dot: 'bg-[#ff6b57]' },
+  high: { label: 'High', band: 'bg-[#38230a] text-[#f7ce87]', dot: 'bg-[#f0a94a]' },
+  medium: { label: 'Medium', band: 'bg-[#1e2530] text-[#bdd1e7]', dot: 'bg-[#7fa6cc]' },
+  low: { label: 'Low', band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' },
 }
-
-const MONEY_ASK =
-  'Mere ye goals sirf paise ki wajah se ruke hue hain. Batayein paisa kaisy aa sakta hai, pehli earning kaisy karun, aur jo kaam abhi bilkul free me ho sakta hai uska dated plan banao.'
 
 export function Goals() {
   const { data, isLoading } = useGoals()
@@ -42,7 +41,7 @@ export function Goals() {
     <>
       <PageHeader
         title="Goals"
-        description="Every goal is filed by what it is actually waiting on: money you do not have yet, your time alone, or a fixed hour in the day. The coach plans each category differently."
+        description="Every goal here was either approved by you from a plan, or written by you directly. Progress is measured from the work, not guessed."
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <Plus className="size-4" />
@@ -72,70 +71,43 @@ export function Goals() {
               <div key={i} className="h-[178px] animate-pulse rounded-card bg-surface-2/60" />
             ))}
           </div>
-        ) : items.length === 0 ? (
+        ) : filtered.length === 0 ? (
           <EmptyState
             icon={<Target />}
-            title="No goals yet"
-            description="Open the Coach and describe what you want to change. The agents will propose a dated plan; approving it creates your first goal, milestones and tasks."
+            title={items.length === 0 ? 'No goals yet' : 'Nothing in this view'}
+            description={
+              items.length === 0
+                ? 'Open the Coach and describe what you want to change. The agents will propose a dated plan; approving it creates your first goal, milestones and tasks.'
+                : 'Try another filter, or start a new goal.'
+            }
             action={
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="size-4" /> Create one manually
-              </Button>
+              items.length === 0 ? (
+                <Button onClick={() => setCreating(true)}>
+                  <Plus className="size-4" /> Create one manually
+                </Button>
+              ) : undefined
             }
           />
         ) : (
-          <div className="space-y-6">
-            {TRACK_ORDER.map((track) => {
-              const group = filtered.filter((goal) => goal.track === track)
-              const meta = TRACK_META[track]
-              const tone = TRACK_TONE[track]
-              const Icon = tone.icon
-              const tasks = group.reduce((sum, goal) => sum + goal.counts.tasks, 0)
-              const tasksDone = group.reduce((sum, goal) => sum + goal.counts.tasksDone, 0)
+          <div className="space-y-5">
+            {Array.from(new Set([...PRIORITY_ORDER, ...filtered.map((goal) => goal.priority)])).map((priority) => {
+              const group = filtered.filter((goal) => goal.priority === priority)
+              if (!group.length) return null
+              const tone = PRIORITY_GROUP[priority] ?? { label: titleCase(priority), band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' }
               return (
-                <section key={track}>
-                  <h2
-                    className={cx(
-                      'flex items-center gap-2 rounded-tile px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]',
-                      tone.band,
-                    )}
-                  >
-                    <Icon className="size-3.5" />
-                    {meta.label}
-                    <span className="ml-auto flex items-center gap-2 tracking-normal">
-                      {tasks > 0 && (
-                        <span className="text-[10.5px] font-medium tabular-nums opacity-80">
-                          {tasksDone}/{tasks} tasks
-                        </span>
-                      )}
-                      <span className="rounded-full bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums">{group.length}</span>
+                <section key={priority}>
+                  <h2 className={cx('flex items-center gap-2 rounded-tile px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]', tone.band)}>
+                    <span className={cx('size-1.5 rounded-full', tone.dot)} />
+                    {tone.label}
+                    <span className="ml-auto rounded-full bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums tracking-normal">
+                      {group.length}
                     </span>
                   </h2>
-                  <p className="mt-2 max-w-[92ch] px-1 text-[12px] leading-relaxed text-muted">{meta.hint}</p>
-                  {track === 'money' && (
-                    <Link
-                      to={`/?draft=${encodeURIComponent(MONEY_ASK)}`}
-                      className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[11.5px] font-medium text-accent transition-colors hover:bg-accent-soft/50"
-                    >
-                      <Sparkles className="size-3" />
-                      Ask the coach how to earn for these
-                    </Link>
-                  )}
-                  {group.length ? (
-                    <div className="mt-2.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                      {group.map((goal) => (
-                        <GoalCard key={goal.id} goal={goal} />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="mt-2.5 rounded-tile border border-dashed border-line-strong px-3 py-4 text-[12.5px] text-faint">
-                      {track === 'money'
-                        ? 'Nothing here is waiting on money right now. Move a goal here when a purchase or fee is the only thing in the way.'
-                        : track === 'free'
-                          ? 'No free goals yet. Anything that needs only your time belongs here.'
-                          : 'No fixed-hour work yet. Move a goal here when it should happen at a set hour each day.'}
-                    </p>
-                  )}
+                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {group.map((goal) => (
+                      <GoalCard key={goal.id} goal={goal} />
+                    ))}
+                  </div>
                 </section>
               )
             })}
@@ -156,15 +128,25 @@ function GoalCard({ goal }: { goal: Goal }) {
   const planDone = goal.steps.length ? doneSteps : goal.counts.milestonesDone
   const hasPlan = planTotal > 0
   const hasTasks = goal.counts.tasks > 0
+  const tag = TRACK_TAG[goal.track]
   return (
     <Link
       to={`/goals/${goal.id}`}
       className="group flex flex-col rounded-card bg-surface p-4 shadow-card transition-shadow hover:shadow-pop"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className={cx('rounded-[7px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]', CATEGORY_TONE[goal.category] ?? CATEGORY_TONE.personal)}>
           {goal.category}
         </span>
+        {tag && (
+          <span
+            title={tag.title}
+            className={cx('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium', tag.className)}
+          >
+            {goal.track === 'money' ? <Coins className="size-2.5" /> : <AlarmClock className="size-2.5" />}
+            {tag.label}
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-1.5 text-[10.5px] capitalize text-faint">
           <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
           {goal.priority}
@@ -224,7 +206,6 @@ function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState('personal')
-  const [track, setTrack] = useState<GoalTrack>('free')
   const [priority, setPriority] = useState('medium')
   const [horizon, setHorizon] = useState('quarter')
   const [targetDate, setTargetDate] = useState('')
@@ -234,7 +215,6 @@ function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }
     setTitle('')
     setDescription('')
     setCategory('personal')
-    setTrack('free')
     setPriority('medium')
     setHorizon('quarter')
     setTargetDate('')
@@ -244,7 +224,7 @@ function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const submit = () => {
     if (!title.trim()) return
     create.mutate(
-      { title, description, category, track, priority, horizon, targetDate: targetDate || null, successMetric },
+      { title, description, category, priority, horizon, targetDate: targetDate || null, successMetric },
       {
         onSuccess: () => {
           toast('Goal created')
@@ -284,15 +264,6 @@ function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }
               {CATEGORIES.map((option) => (
                 <option key={option} value={option}>
                   {titleCase(option)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="What is it waiting on?" hint={TRACK_META[track]?.hint}>
-            <Select value={track} onChange={(e) => setTrack(e.target.value as GoalTrack)}>
-              {TRACK_ORDER.map((option) => (
-                <option key={option} value={option}>
-                  {TRACK_META[option].label}
                 </option>
               ))}
             </Select>

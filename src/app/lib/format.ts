@@ -57,23 +57,20 @@ export const CATEGORY_TONE: Record<string, string> = {
   relationships: 'bg-[#e6f2f3] text-[#256b70]',
 }
 /**
- * What a goal is waiting on. The order is the order the person works in: the
- * free goals can move today, the money ones once there is money, and the timed
- * ones at their fixed hour.
+ * The two tags that sit above a goal. A goal that only needs your time is the
+ * plain case and carries no tag, so the page stays as it always was. The
+ * agents read the tag from the goal's own words; it is never asked for.
  */
-export const TRACK_ORDER = ['money', 'free', 'timed'] as const
-export const TRACK_META: Record<string, { label: string; hint: string }> = {
+export const TRACK_TAG: Record<string, { label: string; className: string; title: string }> = {
   money: {
     label: 'Needs money',
-    hint: 'Stopped only by money. The coach plans what is free right now, then how the money comes in and the first paid step.',
-  },
-  free: {
-    label: 'Time only',
-    hint: 'No money needed, only your time. The coach spreads these over days and finishes them first.',
+    className: 'bg-warning-soft text-warning',
+    title: 'Stopped only by money. The coach plans what is free right now, then how the money comes in and the first paid step.',
   },
   timed: {
     label: 'Fixed hours',
-    hint: 'Clock-time work. The coach blocks an hour for each task so you know exactly when to sit down and do it.',
+    className: 'bg-accent-soft text-accent',
+    title: 'Clock-time work. The coach gives each task an hour so you know exactly when to sit down and do it.',
   },
 }
 

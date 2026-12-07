@@ -21,7 +21,7 @@ import {
   useUpdateMilestone,
   useUpdateTask,
 } from '../lib/api'
-import { CATEGORY_TONE, PRIORITY_DOT, TRACK_META, TRACK_ORDER, clockLabel, titleCase } from '../lib/format'
+import { CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, clockLabel, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
 export function GoalDetail() {
@@ -92,27 +92,14 @@ export function GoalDetail() {
                 ))}
               </Select>
             </span>
-            <Select
-              aria-label="What the goal is waiting on"
-              className="h-7 w-auto pl-2 pr-7 text-[11.5px]"
-              value={goal.track}
-              onChange={(e) => {
-                const track = e.target.value
-                updateGoal.mutate(
-                  { id: goal.id, patch: { track } },
-                  {
-                    onSuccess: () => toast(`Track set to ${TRACK_META[track]?.label ?? track}`),
-                    onError: () => toast('Could not change the track', 'danger'),
-                  },
-                )
-              }}
-            >
-              {TRACK_ORDER.map((track) => (
-                <option key={track} value={track}>
-                  {TRACK_META[track].label}
-                </option>
-              ))}
-            </Select>
+            {TRACK_TAG[goal.track] && (
+              <span
+                title={TRACK_TAG[goal.track].title}
+                className={cx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium', TRACK_TAG[goal.track].className)}
+              >
+                {TRACK_TAG[goal.track].label}
+              </span>
+            )}
             <Badge tone={goal.status === 'active' ? 'success' : goal.status === 'archived' ? 'neutral' : goal.status === 'achieved' ? 'neutral' : 'warning'}>{titleCase(goal.status)}</Badge>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button

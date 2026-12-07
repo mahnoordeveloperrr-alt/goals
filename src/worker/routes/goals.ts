@@ -6,7 +6,7 @@ import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
 import { getGoal, listGoalSteps, listGoals, listMilestones, listTasks, recomputeGoal } from '../store'
-import { dayOrNull, longText, oneOf, text } from '../validate'
+import { dayOrNull, detectTrack, longText, oneOf, text } from '../validate'
 
 const STATUSES = ['active', 'paused', 'achieved', 'dropped', 'archived'] as const
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const
@@ -24,6 +24,7 @@ goals.post('/', async (c) => {
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const title = text(input.title, 120)
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
+  const description = longText(input.description, 1_500)
   const goalId = id()
   const t = now()
   await db
@@ -35,9 +36,9 @@ goals.post('/', async (c) => {
       goalId,
       owner,
       title,
-      longText(input.description, 1_500),
+      description,
       text(input.category, 30) || 'personal',
-      oneOf(input.track, TRACKS, 'free'),
+      oneOf(input.track, TRACKS, detectTrack(title, description)),
       oneOf(input.priority, PRIORITIES, 'medium'),
       oneOf(input.horizon, HORIZONS, 'quarter'),
       dayOrNull(input.targetDate),

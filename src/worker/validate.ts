@@ -1,4 +1,5 @@
 import { isDateKey } from '../shared/dates'
+import type { GoalTrack } from '../shared/types'
 
 /** Small, shared input checks. Every route validates before it writes. */
 
@@ -21,6 +22,23 @@ export const timeOrNull = (value: unknown): string | null => {
   if (typeof value !== 'string') return null
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim())
   return match ? `${match[1].padStart(2, '0')}:${match[2]}` : null
+}
+
+/**
+ * The two tags a goal can carry, read from the goal's own words so nobody has
+ * to pick one by hand: money is what stops it, a clock time is when it happens.
+ * Everything else is a plain time-only goal and carries no tag.
+ */
+const MONEY_WORDS =
+  /\b(money|paisa|paisay|rupees?|rs|price|cost|fee|fees|pay|payment|paid|buy|purchase|afford|budget|loan|fund|funding|finance|financial|salary|income|earn|earning|invest|investment|expense|subscription|tuition|admission|installment|advance)\b/i
+const TIMED_WORDS = /\b(every ?day|daily|routine|alarm|clock|hour|hours|sharp|o'?clock|morning|evening|night)\b/i
+const CLOCK_TIME = /\b\d{1,2}([:.]\d{2})?\s?(am|pm|baje|bajay)\b/i
+
+export const detectTrack = (title: string, description = ''): GoalTrack => {
+  const words = `${title} ${description}`
+  if (MONEY_WORDS.test(words)) return 'money'
+  if (CLOCK_TIME.test(words) || TIMED_WORDS.test(words)) return 'timed'
+  return 'free'
 }
 
 export const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
