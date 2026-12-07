@@ -6,6 +6,11 @@ export type GoalStatus = 'active' | 'paused' | 'achieved' | 'dropped' | 'archive
 export type Priority = 'low' | 'medium' | 'high' | 'critical'
 export type Horizon = 'year' | 'quarter' | 'month' | 'week'
 export type WorkStatus = 'todo' | 'doing' | 'done'
+/**
+ * What a goal is waiting on: money the person does not have (`money`), nothing
+ * but their time (`free`), or fixed clock hours in the day (`timed`).
+ */
+export type GoalTrack = 'money' | 'free' | 'timed'
 export type MemoryKind = 'fact' | 'preference' | 'constraint' | 'resource' | 'skill' | 'identity'
 export type Confidence = 'confirmed' | 'assumed'
 export type Period = 'day' | 'week' | 'month' | 'year'
@@ -44,6 +49,7 @@ export interface Goal {
   title: string
   description: string
   category: string
+  track: GoalTrack
   status: GoalStatus
   priority: Priority
   horizon: Horizon
@@ -73,6 +79,8 @@ export interface Task {
   title: string
   detail: string
   dueDate: string | null
+  /** HH:MM when the block starts, for timed work. */
+  startTime: string | null
   status: WorkStatus
   priority: Priority
   estimateMinutes: number | null
@@ -144,12 +152,15 @@ export interface Brief {
   deadline: string | null
   priority: Priority
   horizon: Horizon
+  track: GoalTrack
 }
 
 export interface StrategyTask {
   title: string
   detail: string
   dueDate: string | null
+  /** HH:MM for timed-track work. */
+  startTime?: string | null
   estimateMinutes: number | null
   priority: Priority
   /** Exact title of an existing goal this work belongs to; null when unlinked. */
@@ -169,6 +180,7 @@ export interface StrategyGoal {
   title: string
   description: string
   category: string
+  track: GoalTrack
   horizon: Horizon
   targetDate: string | null
   priority: Priority

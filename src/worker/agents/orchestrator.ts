@@ -8,10 +8,12 @@ import { isDateKey, todayKey } from '../../shared/dates'
 import type { Brief, Confidence, MemoryKind, Strategy, StrategyMilestone, StrategyTask } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage, type Effort } from '../ai'
 import type { Env } from '../env'
+import { timeOrNull } from '../validate'
 import { EXPLAIN_SYSTEM, INTERPRETER_SYSTEM, STRATEGIST_SYSTEM } from './prompts'
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const
 const HORIZONS = ['week', 'month', 'quarter', 'year'] as const
+const TRACKS = ['money', 'free', 'timed'] as const
 const MEMORY_KINDS = ['fact', 'preference', 'constraint', 'resource', 'skill', 'identity'] as const
 
 const s = (value: unknown, max = 800): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -139,6 +141,7 @@ function parseBrief(value: unknown): Brief | null {
     deadline: dateOrNull(raw.deadline),
     priority: oneOf(raw.priority, PRIORITIES, 'medium'),
     horizon: oneOf(raw.horizon, HORIZONS, 'quarter'),
+    track: oneOf(raw.track, TRACKS, 'free'),
   }
 }
 
@@ -151,6 +154,7 @@ function parseTask(value: unknown): StrategyTask | null {
     title,
     detail: s(raw.detail, 400),
     dueDate: dateOrNull(raw.dueDate),
+    startTime: timeOrNull(raw.startTime),
     estimateMinutes: numOrNull(raw.estimateMinutes),
     priority: oneOf(raw.priority, PRIORITIES, 'medium'),
     goalTitle: s(raw.goalTitle, 120) || null,
@@ -194,6 +198,7 @@ function parseStrategy(raw: Record<string, unknown>): Strategy {
           title: goalTitle,
           description: s(goalRaw?.description, 900),
           category: s(goalRaw?.category, 30) || 'personal',
+          track: oneOf(goalRaw?.track, TRACKS, 'free'),
           horizon: oneOf(goalRaw?.horizon, HORIZONS, 'quarter'),
           targetDate: dateOrNull(goalRaw?.targetDate),
           priority: oneOf(goalRaw?.priority, PRIORITIES, 'medium'),
@@ -224,6 +229,7 @@ const briefText = (brief: Brief) =>
     `DEADLINE: ${brief.deadline ?? 'none'}`,
     `PRIORITY: ${brief.priority}`,
     `HORIZON: ${brief.horizon}`,
+    `TRACK: ${brief.track} (money = stopped only by money, free = time only, timed = fixed clock hours)`,
   ].join('\n')
 
 /** Agent 1: understand the message and write the brief Agent 2 will receive. */
@@ -338,6 +344,7 @@ const explainInput = (strategy: Strategy) => ({
     ? {
         title: strategy.goal.title,
         description: strategy.goal.description,
+        track: strategy.goal.track,
         targetDate: strategy.goal.targetDate,
         successMetric: strategy.goal.successMetric,
       }

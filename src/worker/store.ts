@@ -53,6 +53,7 @@ export function mapGoal(row: Row): Goal {
     title: str(row.title),
     description: str(row.description),
     category: str(row.category, 'personal'),
+    track: (str(row.track, 'free') as Goal['track']),
     status,
     priority: str(row.priority, 'medium') as Goal['priority'],
     horizon: str(row.horizon, 'quarter') as Goal['horizon'],
@@ -121,6 +122,7 @@ export function mapTask(row: Row): Task {
     title: str(row.title),
     detail: str(row.detail),
     dueDate: nullableStr(row.due_date),
+    startTime: nullableStr(row.start_time),
     status: str(row.status, 'todo') as Task['status'],
     priority: str(row.priority, 'medium') as Task['priority'],
     estimateMinutes: nullableNum(row.estimate_minutes),
@@ -372,9 +374,10 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
           .bind(owner, goal.id)
           .all()
         const next = (milestones.results as Row[]).map((r) => `${str(r.title)} (${str(r.due_date, 'no date')})`).join('; ')
-        return `- ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
+        return `- ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.track}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
       }),
     )
+    lines.push(`Goal tracks (money = stopped only by money, free = time only, timed = fixed clock hours): ${(['money', 'free', 'timed'] as const).map((track) => `${track} ${goals.filter((goal) => goal.track === track).length}`).join(', ')}`)
     lines.push(`Open goals:\n${detail.join('\n')}`)
   }
   if (tasks.length) {
@@ -428,7 +431,7 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
     const done = tasks.filter((t) => t.status === 'done')
     lines.push(
       [
-        `Goal: ${goal.title} (${goal.status}, ${goal.horizon}, ${goal.priority}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
+        `Goal: ${goal.title} (${goal.status}, ${goal.horizon}, ${goal.priority}, track ${goal.track}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
         goal.description ? `About: ${goal.description.replace(/\s+/g, ' ').trim().slice(0, 220)}` : '',
         goal.successMetric ? `Measure: ${goal.successMetric}` : '',
         done.length ? `Done recently: ${done.slice(0, 4).map((t) => t.title).join('; ')}` : '',

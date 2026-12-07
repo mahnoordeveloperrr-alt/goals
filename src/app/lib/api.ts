@@ -151,6 +151,7 @@ export type GoalInput = {
   title: string
   description?: string
   category?: string
+  track?: string
   priority?: string
   horizon?: string
   targetDate?: string | null
@@ -252,7 +253,15 @@ export function useDraftGoalRoadmap() {
 export function useCreateTask() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { title: string; dueDate?: string | null; goalId?: string | null; milestoneId?: string | null; priority?: string; estimateMinutes?: number | null }) =>
+    mutationFn: (input: {
+      title: string
+      dueDate?: string | null
+      startTime?: string | null
+      goalId?: string | null
+      milestoneId?: string | null
+      priority?: string
+      estimateMinutes?: number | null
+    }) =>
       api<{ task: Task }>('/tasks', { method: 'POST', json: input }),
     onSuccess: () => refresh(client),
   })

@@ -4,7 +4,7 @@ import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
 import { listTasks, mapTask, recomputeGoal } from '../store'
-import { dayOrNull, intOrNull, longText, oneOf, text } from '../validate'
+import { dayOrNull, intOrNull, longText, oneOf, text, timeOrNull } from '../validate'
 
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const
 const WORK_STATUSES = ['todo', 'doing', 'done'] as const
@@ -40,10 +40,10 @@ tasks.post('/', async (c) => {
   const taskId = id()
   await db
     .prepare(
-      `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, status, priority, estimate_minutes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
+      `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, start_time, status, priority, estimate_minutes, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
     )
-    .bind(taskId, owner, goalId, milestoneId, title, longText(input.detail, 800), dayOrNull(input.dueDate), oneOf(input.priority, PRIORITIES, 'medium'), intOrNull(input.estimateMinutes, 5, 1_440), now())
+    .bind(taskId, owner, goalId, milestoneId, title, longText(input.detail, 800), dayOrNull(input.dueDate), timeOrNull(input.startTime), oneOf(input.priority, PRIORITIES, 'medium'), intOrNull(input.estimateMinutes, 5, 1_440), now())
     .run()
   await recomputeGoal(db, owner, goalId)
   const row = await db.prepare(`SELECT * FROM tasks WHERE owner_sub = ? AND id = ?`).bind(owner, taskId).first<Record<string, unknown>>()
@@ -62,13 +62,14 @@ tasks.patch('/:id', async (c) => {
   if (!(await ownsGoal(db, owner, goalId))) return c.json({ error: 'goal', message: 'That goal no longer exists.' }, 400)
   await db
     .prepare(
-      `UPDATE tasks SET title = ?, detail = ?, due_date = ?, status = ?, priority = ?, estimate_minutes = ?, goal_id = ?, milestone_id = ?, completed_at = ?
+      `UPDATE tasks SET title = ?, detail = ?, due_date = ?, start_time = ?, status = ?, priority = ?, estimate_minutes = ?, goal_id = ?, milestone_id = ?, completed_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 200) || String(existing.title),
       input.detail === undefined ? String(existing.detail) : longText(input.detail, 800),
       input.dueDate === undefined ? (existing.due_date as string | null) : dayOrNull(input.dueDate),
+      input.startTime === undefined ? ((existing.start_time as string | null) ?? null) : timeOrNull(input.startTime),
       nextStatus,
       oneOf(input.priority, PRIORITIES, String(existing.priority) as (typeof PRIORITIES)[number]),
       input.estimateMinutes === undefined ? (existing.estimate_minutes as number | null) : intOrNull(input.estimateMinutes, 5, 1_440),

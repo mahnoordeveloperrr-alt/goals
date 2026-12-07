@@ -56,6 +56,27 @@ export const CATEGORY_TONE: Record<string, string> = {
   personal: 'bg-surface-2 text-muted',
   relationships: 'bg-[#e6f2f3] text-[#256b70]',
 }
+/**
+ * What a goal is waiting on. The order is the order the person works in: the
+ * free goals can move today, the money ones once there is money, and the timed
+ * ones at their fixed hour.
+ */
+export const TRACK_ORDER = ['money', 'free', 'timed'] as const
+export const TRACK_META: Record<string, { label: string; hint: string }> = {
+  money: {
+    label: 'Needs money',
+    hint: 'Stopped only by money. The coach plans what is free right now, then how the money comes in and the first paid step.',
+  },
+  free: {
+    label: 'Time only',
+    hint: 'No money needed, only your time. The coach spreads these over days and finishes them first.',
+  },
+  timed: {
+    label: 'Fixed hours',
+    hint: 'Clock-time work. The coach blocks an hour for each task so you know exactly when to sit down and do it.',
+  },
+}
+
 export const PRIORITY_DOT: Record<string, string> = {
   critical: 'bg-danger',
   high: 'bg-warning',

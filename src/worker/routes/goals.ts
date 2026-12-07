@@ -11,6 +11,7 @@ import { dayOrNull, longText, oneOf, text } from '../validate'
 const STATUSES = ['active', 'paused', 'achieved', 'dropped', 'archived'] as const
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const
 const HORIZONS = ['week', 'month', 'quarter', 'year'] as const
+const TRACKS = ['money', 'free', 'timed'] as const
 const WORK_STATUSES = ['todo', 'doing', 'done'] as const
 
 export const goals = new Hono<AppContext>()
@@ -27,8 +28,8 @@ goals.post('/', async (c) => {
   const t = now()
   await db
     .prepare(
-      `INSERT INTO goals (id, owner_sub, title, description, category, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
+      `INSERT INTO goals (id, owner_sub, title, description, category, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
     )
     .bind(
       goalId,
@@ -36,6 +37,7 @@ goals.post('/', async (c) => {
       title,
       longText(input.description, 1_500),
       text(input.category, 30) || 'personal',
+      oneOf(input.track, TRACKS, 'free'),
       oneOf(input.priority, PRIORITIES, 'medium'),
       oneOf(input.horizon, HORIZONS, 'quarter'),
       dayOrNull(input.targetDate),
@@ -67,13 +69,14 @@ goals.patch('/:id', async (c) => {
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
   await db
     .prepare(
-      `UPDATE goals SET title = ?, description = ?, category = ?, status = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
+      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
       title,
       input.description === undefined ? String(existing.description) : longText(input.description, 1_500),
       input.category === undefined ? String(existing.category) : text(input.category, 30) || 'personal',
+      oneOf(input.track, TRACKS, String(existing.track ?? 'free') as (typeof TRACKS)[number]),
       oneOf(input.status, STATUSES, String(existing.status) as (typeof STATUSES)[number]),
       oneOf(input.priority, PRIORITIES, String(existing.priority) as (typeof PRIORITIES)[number]),
       oneOf(input.horizon, HORIZONS, String(existing.horizon) as (typeof HORIZONS)[number]),

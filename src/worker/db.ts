@@ -32,6 +32,7 @@ const SCHEMA = [
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT 'personal',
+    track TEXT NOT NULL DEFAULT 'free',
     status TEXT NOT NULL DEFAULT 'active',
     priority TEXT NOT NULL DEFAULT 'medium',
     horizon TEXT NOT NULL DEFAULT 'quarter',
@@ -62,6 +63,7 @@ const SCHEMA = [
     title TEXT NOT NULL,
     detail TEXT NOT NULL DEFAULT '',
     due_date TEXT,
+    start_time TEXT,
     status TEXT NOT NULL DEFAULT 'todo',
     priority TEXT NOT NULL DEFAULT 'medium',
     estimate_minutes INTEGER,
@@ -166,6 +168,16 @@ const SCHEMA = [
   )`,
 ]
 
+/**
+ * Columns added after the first database was created. D1 has no migration
+ * runner here, so each statement runs on its own and a duplicate-column error
+ * (a database that already has it) is ignored.
+ */
+const MIGRATIONS = [
+  `ALTER TABLE goals ADD COLUMN track TEXT NOT NULL DEFAULT 'free'`,
+  `ALTER TABLE tasks ADD COLUMN start_time TEXT`,
+]
+
 const ready = new WeakMap<D1Database, Promise<void>>()
 
 export function ensureSchema(db: D1Database): Promise<void> {
@@ -173,7 +185,9 @@ export function ensureSchema(db: D1Database): Promise<void> {
   if (!pending) {
     pending = db
       .batch(SCHEMA.map((sql) => db.prepare(sql)))
-      .then(() => undefined)
+      .then(async () => {
+        for (const sql of MIGRATIONS) await db.prepare(sql).run().catch(() => undefined)
+      })
       .catch((error) => {
         ready.delete(db)
         throw error

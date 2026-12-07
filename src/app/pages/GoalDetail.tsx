@@ -21,7 +21,7 @@ import {
   useUpdateMilestone,
   useUpdateTask,
 } from '../lib/api'
-import { CATEGORY_TONE, PRIORITY_DOT, clockLabel, titleCase } from '../lib/format'
+import { CATEGORY_TONE, PRIORITY_DOT, TRACK_META, TRACK_ORDER, clockLabel, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
 export function GoalDetail() {
@@ -92,6 +92,27 @@ export function GoalDetail() {
                 ))}
               </Select>
             </span>
+            <Select
+              aria-label="What the goal is waiting on"
+              className="h-7 w-auto pl-2 pr-7 text-[11.5px]"
+              value={goal.track}
+              onChange={(e) => {
+                const track = e.target.value
+                updateGoal.mutate(
+                  { id: goal.id, patch: { track } },
+                  {
+                    onSuccess: () => toast(`Track set to ${TRACK_META[track]?.label ?? track}`),
+                    onError: () => toast('Could not change the track', 'danger'),
+                  },
+                )
+              }}
+            >
+              {TRACK_ORDER.map((track) => (
+                <option key={track} value={track}>
+                  {TRACK_META[track].label}
+                </option>
+              ))}
+            </Select>
             <Badge tone={goal.status === 'active' ? 'success' : goal.status === 'archived' ? 'neutral' : goal.status === 'achieved' ? 'neutral' : 'warning'}>{titleCase(goal.status)}</Badge>
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button
@@ -434,12 +455,13 @@ function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Tas
   const toast = useToast()
   const [title, setTitle] = useState('')
   const [dueDate, setDueDate] = useState(todayKey())
+  const [startTime, setStartTime] = useState('')
   const [milestoneId, setMilestoneId] = useState('')
 
   const submit = () => {
     if (!title.trim()) return
     add.mutate(
-      { goalId, title, dueDate: dueDate || null, milestoneId: milestoneId || null },
+      { goalId, title, dueDate: dueDate || null, startTime: startTime || null, milestoneId: milestoneId || null },
       {
         onSuccess: () => {
           setTitle('')
@@ -497,6 +519,9 @@ function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Tas
         </div>
         <div className="grid grid-cols-2 gap-2">
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Task date" />
+          <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} aria-label="Fixed start time" />
+        </div>
+        <div>
           <Select value={milestoneId} onChange={(e) => setMilestoneId(e.target.value)} aria-label="Milestone">
             <option value="">No milestone</option>
             {milestones.map((milestone) => (
@@ -531,6 +556,7 @@ export function TaskRow({ task, milestone, onToggle, onDelete, hideDate }: { tas
         <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-faint">
           <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[task.priority])} />
           {!hideDate && <span>{task.dueDate ? shortDate(task.dueDate) : 'No date'}</span>}
+          {task.startTime ? <span className="tabular-nums">· {task.startTime}</span> : null}
           {task.estimateMinutes ? <span>· {clockLabel(task.estimateMinutes)}</span> : null}
           {milestone && <span className="truncate">· {milestone}</span>}
         </p>

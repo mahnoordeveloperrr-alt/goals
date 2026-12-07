@@ -71,6 +71,7 @@ function reviewBrief(goals: Goal[], memories: Memory[] = []): Brief {
     deadline: null,
     priority: goals[0]?.priority ?? 'high',
     horizon: 'quarter',
+    track: 'free',
   }
 }
 

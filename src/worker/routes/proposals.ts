@@ -55,10 +55,23 @@ proposals.post('/:id/approve', async (c) => {
     statements.push(
       db
         .prepare(
-          `INSERT INTO goals (id, owner_sub, title, description, category, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
+          `INSERT INTO goals (id, owner_sub, title, description, category, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
         )
-        .bind(goalId, owner, payload.goal.title, payload.goal.description, payload.goal.category, payload.goal.priority, payload.goal.horizon, payload.goal.targetDate, payload.goal.successMetric, t, t),
+        .bind(
+          goalId,
+          owner,
+          payload.goal.title,
+          payload.goal.description,
+          payload.goal.category,
+          payload.goal.track ?? 'free',
+          payload.goal.priority,
+          payload.goal.horizon,
+          payload.goal.targetDate,
+          payload.goal.successMetric,
+          t,
+          t,
+        ),
     )
   }
 
@@ -79,10 +92,10 @@ proposals.post('/:id/approve', async (c) => {
       statements.push(
         db
           .prepare(
-            `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, status, priority, estimate_minutes, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
+            `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, start_time, status, priority, estimate_minutes, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
           )
-          .bind(id(), owner, taskGoalId, milestoneId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
+          .bind(id(), owner, taskGoalId, milestoneId, task.title, task.detail, task.dueDate, task.startTime ?? null, task.priority, task.estimateMinutes, t),
       )
     }
   }
@@ -93,10 +106,10 @@ proposals.post('/:id/approve', async (c) => {
     statements.push(
       db
         .prepare(
-          `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, status, priority, estimate_minutes, created_at)
-           VALUES (?, ?, ?, NULL, ?, ?, ?, 'todo', ?, ?, ?)`,
+          `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, start_time, status, priority, estimate_minutes, created_at)
+           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, 'todo', ?, ?, ?)`,
         )
-        .bind(id(), owner, taskGoalId, task.title, task.detail, task.dueDate, task.priority, task.estimateMinutes, t),
+        .bind(id(), owner, taskGoalId, task.title, task.detail, task.dueDate, task.startTime ?? null, task.priority, task.estimateMinutes, t),
     )
   }
 

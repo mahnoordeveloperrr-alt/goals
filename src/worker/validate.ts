@@ -16,6 +16,13 @@ export const intOrNull = (value: unknown, min = 0, max = 100_000): number | null
   return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : null
 }
 
+/** "HH:MM" on the 24-hour clock, or null. */
+export const timeOrNull = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null
+  const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(value.trim())
+  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : null
+}
+
 export const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
   allowed.includes(value as T) ? (value as T) : fallback
 
