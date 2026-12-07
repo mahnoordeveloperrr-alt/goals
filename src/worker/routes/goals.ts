@@ -1,18 +1,48 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
+
+import type { Goal, GoalTrack } from '../../shared/types'
 
 import { AiError } from '../ai'
 import { buildGoalRoadmap } from '../agents/goalRoadmap'
+import { classifyGoalTracks } from '../agents/tagGoals'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
 import { getGoal, listGoalSteps, listGoals, listMilestones, listTasks, recomputeGoal } from '../store'
-import { dayOrNull, detectTrack, longText, oneOf, text } from '../validate'
+import { dayOrNull, longText, oneOf, text } from '../validate'
 
 const STATUSES = ['active', 'paused', 'achieved', 'dropped', 'archived'] as const
 const PRIORITIES = ['low', 'medium', 'high', 'critical'] as const
 const HORIZONS = ['week', 'month', 'quarter', 'year'] as const
 const TRACKS = ['money', 'free', 'timed'] as const
 const WORK_STATUSES = ['todo', 'doing', 'done'] as const
+
+/**
+ * The tag is read from the goal's own words by the model; the person never picks
+ * it. It runs after the reply, so saving a goal stays instant.
+ */
+function tagInBackground(
+  c: Context<AppContext>,
+  db: D1Database,
+  owner: string,
+  goal: { id: string; title: string; description: string; track: string },
+): void {
+  const run = async () => {
+    try {
+      const tracks = await classifyGoalTracks(c.env, [{ ...goal, steps: [] }])
+      const track = tracks.get(goal.id)
+      if (!track || track === goal.track) return
+      await db.prepare(`UPDATE goals SET track = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(track, now(), owner, goal.id).run()
+    } catch (error) {
+      console.warn('Goal tagging failed:', error instanceof AiError ? `${error.code}: ${error.message}` : error)
+    }
+  }
+  try {
+    c.executionCtx.waitUntil(run())
+  } catch {
+    void run()
+  }
+}
 
 export const goals = new Hono<AppContext>()
 
@@ -38,7 +68,8 @@ goals.post('/', async (c) => {
       title,
       description,
       text(input.category, 30) || 'personal',
-      oneOf(input.track, TRACKS, detectTrack(title, description)),
+      // The model reads the tag from the goal's words just after the reply.
+      oneOf(input.track, TRACKS, 'free'),
       oneOf(input.priority, PRIORITIES, 'medium'),
       oneOf(input.horizon, HORIZONS, 'quarter'),
       dayOrNull(input.targetDate),
@@ -47,7 +78,50 @@ goals.post('/', async (c) => {
       t,
     )
     .run()
+  tagInBackground(c, db, owner, { id: goalId, title, description, track: 'free' })
   return privateJson(c, { goal: await getGoal(db, owner, goalId) }, 201)
+})
+
+/**
+ * Re-reads every goal with the model and corrects its tag. Goals written before
+ * the tags existed, and goals written by hand, never put "money" in words a
+ * keyword list could catch — a paid course and a free video read the same.
+ */
+goals.post('/detect-tracks', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const items = (await listGoals(db, owner)).filter((goal) => goal.status !== 'archived')
+  if (!items.length) return privateJson(c, { checked: 0, changed: [] })
+  try {
+    const tracks = await classifyGoalTracks(
+      c.env,
+      items.map((goal) => ({
+        id: goal.id,
+        title: goal.title,
+        description: goal.description,
+        track: goal.track,
+        steps: goal.steps.map((step) => step.title),
+      })),
+    )
+    const changed = items
+      .map((goal) => ({ goal, track: tracks.get(goal.id) }))
+      .filter((entry): entry is { goal: Goal; track: GoalTrack } => Boolean(entry.track && entry.track !== entry.goal.track))
+    if (changed.length) {
+      const t = now()
+      await db.batch(
+        changed.map(({ goal, track }) =>
+          db.prepare(`UPDATE goals SET track = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(track, t, owner, goal.id),
+        ),
+      )
+    }
+    return privateJson(c, {
+      checked: items.length,
+      changed: changed.map(({ goal, track }) => ({ id: goal.id, title: goal.title, from: goal.track, to: track })),
+    })
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code, message: error.message }, error.status as 400)
+    throw error
+  }
 })
 
 goals.get('/:id', async (c) => {
@@ -68,6 +142,7 @@ goals.patch('/:id', async (c) => {
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const title = input.title === undefined ? String(existing.title) : text(input.title, 120)
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
+  const description = input.description === undefined ? String(existing.description) : longText(input.description, 1_500)
   await db
     .prepare(
       `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
@@ -75,7 +150,7 @@ goals.patch('/:id', async (c) => {
     )
     .bind(
       title,
-      input.description === undefined ? String(existing.description) : longText(input.description, 1_500),
+      description,
       input.category === undefined ? String(existing.category) : text(input.category, 30) || 'personal',
       oneOf(input.track, TRACKS, String(existing.track ?? 'free') as (typeof TRACKS)[number]),
       oneOf(input.status, STATUSES, String(existing.status) as (typeof STATUSES)[number]),
@@ -88,6 +163,10 @@ goals.patch('/:id', async (c) => {
       goalId,
     )
     .run()
+  // Editing the words can change what blocks the goal, so the tag is read again.
+  if (input.title !== undefined || input.description !== undefined) {
+    tagInBackground(c, db, owner, { id: goalId, title, description, track: String(existing.track ?? 'free') })
+  }
   return privateJson(c, { goal: await getGoal(db, owner, goalId) })
 })
 

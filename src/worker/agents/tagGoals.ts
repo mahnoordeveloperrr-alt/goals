@@ -1,0 +1,82 @@
+// A goal's tag says what is actually blocking it. Keyword lists cannot tell a
+// paid course from a free video, or a hobby from a licence, so one model call
+// reads the goals — title, description and the first plan steps — and files them.
+
+import { AGENT_TOKENS } from '../../shared/config'
+import type { GoalTrack } from '../../shared/types'
+import { AiError, generateText, modelFor } from '../ai'
+import type { Env } from '../env'
+
+const TRACKS: readonly GoalTrack[] = ['money', 'free', 'timed']
+const BATCH = 12
+
+const SYSTEM = `You file one person's goals by what actually holds each one up, so their coach plans it the right way. Reply with one tag per goal.
+
+1. "money": the goal cannot move without money they do not have yet. Decide from what the goal really needs, not only from what its words mention: a purchase, equipment, a licence or permit, a paid course, exam or certification, a developer or app-store account, a range or club membership, travel, rent, capital. Self defence lessons, a first-aid certificate, an app store account, shooting practice and a trip all need money even when the title never says so. Titles may be Roman Urdu or misspelled; read them for meaning.
+2. "timed": the goal is tied to clock hours — practice at 8 pm, a class or shift at a fixed time, pray at 5 am. Use it only when they want it done at set times of day. Something that is merely daily or regular is not timed.
+3. "free": it needs only their time and what is already free — learning from free videos, practising, writing, reading, home exercise, memorising, habits.
+4. Use the plan steps as evidence too. If a step already buys something, hires someone or pays a fee, the goal is money.
+5. Keep the current tag when the evidence is genuinely unclear. Never invent a price or a fact, and never guess from the goal's category alone.
+6. Answer for every id given, using only those ids.
+
+Return JSON only, exactly this shape, with no prose around it:
+{"goals": [{"id": string, "track": "money" | "free" | "timed"}]}`
+
+export type TagGoal = { id: string; title: string; description: string; track: string; steps: string[] }
+
+function readObject(text: string): Record<string, unknown> {
+  const cleaned = text.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim()
+  const start = cleaned.indexOf('{')
+  const end = cleaned.lastIndexOf('}')
+  if (start === -1 || end <= start) throw new AiError('malformed', 'The tags came back unreadable. Try again.', 502)
+  try {
+    const parsed = JSON.parse(cleaned.slice(start, end + 1)) as unknown
+    if (!parsed || typeof parsed !== 'object') throw new Error('not an object')
+    return parsed as Record<string, unknown>
+  } catch {
+    throw new AiError('malformed', 'The tags came back unreadable. Try again.', 502)
+  }
+}
+
+/** The tag the model reads for each goal, by id. A goal it skips keeps its tag. */
+export async function classifyGoalTracks(env: Env, goals: TagGoal[]): Promise<Map<string, GoalTrack>> {
+  const found = new Map<string, GoalTrack>()
+  for (let index = 0; index < goals.length; index += BATCH) {
+    const batch = goals.slice(index, index + BATCH)
+    const user = batch
+      .map((goal) =>
+        [
+          `ID: ${goal.id}`,
+          `TITLE: ${goal.title}`,
+          goal.description ? `DESCRIPTION: ${goal.description}` : '',
+          goal.steps.length ? `PLAN STEPS: ${goal.steps.slice(0, 4).join(' | ')}` : '',
+          `CURRENT TAG: ${goal.track}`,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      )
+      .join('\n\n')
+
+    const text = await generateText(env, {
+      model: modelFor(env, 'strategist'),
+      messages: [
+        { role: 'system', content: SYSTEM },
+        { role: 'user', content: `${user}\n\nReturn the JSON object now, one entry for each id above.` },
+      ],
+      maxTokens: AGENT_TOKENS.goalTags,
+      effort: 'low',
+    })
+
+    const parsed = readObject(text)
+    for (const row of Array.isArray(parsed.goals) ? parsed.goals : []) {
+      if (!row || typeof row !== 'object') continue
+      const item = row as Record<string, unknown>
+      const goalId = typeof item.id === 'string' ? item.id : ''
+      const track = item.track
+      if (!batch.some((goal) => goal.id === goalId)) continue
+      if (!TRACKS.includes(track as GoalTrack)) continue
+      found.set(goalId, track as GoalTrack)
+    }
+  }
+  return found
+}
