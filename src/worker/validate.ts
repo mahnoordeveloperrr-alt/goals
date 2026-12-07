@@ -30,7 +30,7 @@ export const timeOrNull = (value: unknown): string | null => {
  * Everything else is a plain time-only goal and carries no tag.
  */
 const MONEY_WORDS =
-  /\b(money|paisa|paisay|rupees?|rs|price|cost|fee|fees|pay|payment|paid|buy|purchase|afford|budget|loan|fund|funding|finance|financial|salary|income|earn|earning|invest|investment|expense|subscription|tuition|admission|installment|advance)\b/i
+  /\b(money|paisa|paisay|rupay|rupaye|rupees?|rs|price|cost|fee|fees|pay|payment|paid|buy|purchase|afford|budget|loan|qarz|karza|kharcha|kharchay|fund|funding|finance|financial|salary|income|earn|earning|invest|investment|expense|subscription|tuition|admission|installment|advance|rent|bill|bills|fare|ticket|visa|umra|umrah|hajj)\b/i
 const TIMED_WORDS = /\b(every ?day|daily|routine|alarm|clock|hour|hours|sharp|o'?clock|morning|evening|night)\b/i
 const CLOCK_TIME = /\b\d{1,2}([:.]\d{2})?\s?(am|pm|baje|bajay)\b/i
 
