@@ -21,8 +21,8 @@ Write the record from evidence of work already done, never from intentions.
    - "solid": finished work they could show someone.
    - "expert": long experience, paid or teaching-level.
 2. EARNS — whether they could be paid for it now:
-   - "now": solid or expert AND a real buyer path exists (freelance, a service, teaching, selling a product, or an audience) or they already sell it.
-   - "soon": practising, one portfolio piece or first client away.
+   - "now": solid or expert, and there is an ordinary way to be paid for it: freelancing or a service, teaching, selling a product, or an audience of followers. Not having been paid yet does not lower this; almost everyone starts with no clients, so a solid skill with a normal market is "now".
+   - "soon": practising, or solid in something that needs one finished portfolio piece, account or certificate before a buyer would pay.
    - "no": personal, hobby, or barely started.
    earningNote: the exact thing to sell and who buys it or where ("edit wedding photos for local studios", "build small Chrome extensions for Shopify stores on Fiverr"). One sentence. Never promise money or a guaranteed amount.
 3. TALENTS — 2 to 4 natural strengths visible across the data (how they work, not what they own): teaching, writing, finishing hard things, a design eye, discipline with habits, explaining, building. Evidence each.
@@ -35,6 +35,7 @@ Rules:
 - Use only the data given. Every item carries evidence: a short quote, a task or goal title, or a number from the data. If support is thin, say so in that item's evidence.
 - Never invent a skill, client, price, follower count or qualification.
 - 4 to 10 skills, each name under 6 words. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
+- If two skills describe the same work, keep one, named the way a buyer would search for it.
 - Write in the same language the person writes in, in Latin script (Roman Urdu stays Roman Urdu in Latin letters, never Devanagari or Urdu script).
 
 Return only this JSON object, no prose and no code fences:
