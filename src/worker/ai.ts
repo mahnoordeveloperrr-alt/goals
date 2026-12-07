@@ -191,7 +191,7 @@ async function waitForSlot(model: string): Promise<void> {
  */
 export async function* complete(
   env: Env,
-  input: { model: ModelId; messages: ChatMessage[]; signal?: AbortSignal; maxTokens?: number; effort?: Effort },
+  input: { model: ModelId; messages: ChatMessage[]; signal?: AbortSignal; maxTokens?: number; effort?: Effort; temperature?: number },
 ): AsyncGenerator<string> {
   const provider = providerFor(env)
   const capabilities = await availableModels(env)
@@ -205,6 +205,7 @@ export async function* complete(
     max_tokens: input.maxTokens ?? MAX_OUTPUT_TOKENS,
     stream,
   }
+  if (input.temperature !== undefined) body.temperature = input.temperature
   // gpt-oss reasoning tokens count against max_tokens, so a small budget with
   // the default effort can end with no answer at all. The agents set it.
   if (provider === 'groq' && input.model.startsWith('openai/gpt-oss') && input.effort) body.reasoning_effort = input.effort
@@ -249,7 +250,7 @@ export async function* complete(
 /** One whole answer as text, for the agents' structured calls. */
 export async function generateText(
   env: Env,
-  input: { model: ModelId; messages: ChatMessage[]; maxTokens?: number; effort?: Effort; signal?: AbortSignal },
+  input: { model: ModelId; messages: ChatMessage[]; maxTokens?: number; effort?: Effort; temperature?: number; signal?: AbortSignal },
 ): Promise<string> {
   let text = ''
   for await (const piece of complete(env, input)) text += piece
