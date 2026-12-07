@@ -129,7 +129,7 @@ export const MAX_OUTPUT_TOKENS = 2_048
  * tokens on a reasoning model, and cutting it off yields JSON that cannot parse.
  * Groq's gpt-oss-120b allows 8,000 tokens a minute, so this fits with the prompt.
  */
-export const AGENT_TOKENS = { interpreter: 1_100, strategist: 4_096, explain: 1_100, analyst: 3_200, roadmap: 2_400, goalRoadmap: 2_400, goalTags: 1_600 }
+export const AGENT_TOKENS = { interpreter: 1_100, strategist: 4_096, explain: 1_100, analyst: 3_200, roadmap: 2_400, goalRoadmap: 2_400, goalTags: 2_000 }
 /**
  * Ceiling for the one retry after a cut-off answer. A big plan (several goals,
  * each with milestones and tasks) can outgrow its budget, and failing the whole

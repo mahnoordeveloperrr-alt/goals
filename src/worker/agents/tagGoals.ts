@@ -8,7 +8,7 @@ import { AiError, generateText, modelFor } from '../ai'
 import type { Env } from '../env'
 
 const TRACKS: readonly GoalTrack[] = ['money', 'free', 'timed']
-const BATCH = 12
+const BATCH = 6
 
 const SYSTEM = `You file one person's goals by what actually holds each one up, so their coach plans it the right way. Reply with one tag per goal.
 
@@ -21,8 +21,7 @@ const SYSTEM = `You file one person's goals by what actually holds each one up, 
 7. Answer for every id given, using only those ids.
 
 Return JSON only, exactly this shape, with no prose around it:
-{"goals": [{"id": string, "track": "money" | "free" | "timed", "why": string}]}
-In "why", name the fee, licence, account, equipment or hour that decided it, in six words or fewer.`
+{"goals": [{"id": string, "track": "money" | "free" | "timed"}]}`
 
 export type TagGoal = { id: string; title: string; description: string; track: string; steps: string[] }
 
