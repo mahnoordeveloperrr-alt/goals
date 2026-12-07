@@ -15,7 +15,7 @@ const SYSTEM = `You keep one person's talent record in Manzil, a goal-planning w
 
 Write the record from evidence of work already done, never from intentions.
 
-1. SKILLS — what they can actually do now. A skill earns its place only when the data shows work: a finished goal, a completed task, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing — but one they are actively working on, with a plan, a description or a remembered fact behind it, belongs in the list at "learning" even before anything is finished. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
+1. SKILLS — what they can actually do now. A skill earns its place only when the data shows work: a finished goal, a completed task, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing — but one they are actively working on, with a plan, a description or a remembered fact behind it, belongs in the list at "learning" even before anything is finished. A goal that trains a named capability (a course, certification, sport, language, craft, first aid, self defence, shooting, driving) is itself a skill at "learning". Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
    - "learning": started, no finished work yet.
    - "practising": repeated real work, still needs guidance.
    - "solid": finished work they could show someone.
