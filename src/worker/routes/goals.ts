@@ -117,6 +117,7 @@ goals.post('/detect-tracks', async (c) => {
     return privateJson(c, {
       checked: items.length,
       changed: changed.map(({ goal, track }) => ({ id: goal.id, title: goal.title, from: goal.track, to: track })),
+      read: items.map((goal) => ({ id: goal.id, title: goal.title, track: goal.track, ai: tracks.get(goal.id) ?? null })),
     })
   } catch (error) {
     if (error instanceof AiError) return c.json({ error: error.code, message: error.message }, error.status as 400)
