@@ -17,10 +17,12 @@ const SYSTEM = `You file one person's goals by what actually holds each one up, 
 3. "free": it needs only their time and what is already free, with no fee, licence, account or equipment needed to finish — reading, memorising, free videos, home practice, writing.
 4. Use the plan steps as evidence. A step that buys or rents something, hires someone, pays a fee, submits to a store or earns a certification makes the goal money, even when the earlier steps cost nothing.
 5. Keep the current tag only when the evidence is genuinely unclear. Never invent a price or a fact, and never decide from the goal's category alone.
-6. Answer for every id given, using only those ids.
+6. Each goal carries COST EVIDENCE when its words or plan steps already name a paid requirement. When it is not "none", the tag is money: a course, certification, licence, exam, membership, store submission, account or equipment cannot be learned around. A goal already tagged money stays money unless its plan shows nothing paid at all.
+7. Answer for every id given, using only those ids.
 
 Return JSON only, exactly this shape, with no prose around it:
-{"goals": [{"id": string, "track": "money" | "free" | "timed"}]}`
+{"goals": [{"id": string, "track": "money" | "free" | "timed", "why": string}]}
+In "why", name the fee, licence, account, equipment or hour that decided it, in six words or fewer.`
 
 export type TagGoal = { id: string; title: string; description: string; track: string; steps: string[] }
 
@@ -38,6 +40,16 @@ function readObject(text: string): Record<string, unknown> {
   }
 }
 
+const PAID_SIGNAL =
+  /\b(certificat\w*|licen[cs]e\w*|exam|courses?|classes|membership|subscription|store submission|developer account|equipment|kit|rent\w*|tickets?|visa|travel|fees?|tuition|admission|manikin|range)\b/gi
+
+/** Paid requirements already written into the goal or its plan, as evidence. */
+function costEvidence(goal: TagGoal): string {
+  const words = [goal.title, goal.description, ...goal.steps].join(' ')
+  const found = [...new Set((words.match(PAID_SIGNAL) ?? []).map((match) => match.toLowerCase()))]
+  return found.length ? found.slice(0, 6).join(', ') : 'none'
+}
+
 /** The tag the model reads for each goal, by id. A goal it skips keeps its tag. */
 export async function classifyGoalTracks(env: Env, goals: TagGoal[]): Promise<Map<string, GoalTrack>> {
   const found = new Map<string, GoalTrack>()
@@ -50,6 +62,7 @@ export async function classifyGoalTracks(env: Env, goals: TagGoal[]): Promise<Ma
           `TITLE: ${goal.title}`,
           goal.description ? `DESCRIPTION: ${goal.description}` : '',
           goal.steps.length ? `PLAN STEPS: ${goal.steps.slice(0, 4).join(' | ')}` : '',
+          `COST EVIDENCE: ${costEvidence(goal)}`,
           `CURRENT TAG: ${goal.track}`,
         ]
           .filter(Boolean)
