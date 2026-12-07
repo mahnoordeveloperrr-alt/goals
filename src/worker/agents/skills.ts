@@ -15,7 +15,7 @@ const SYSTEM = `You keep one person's talent record in Manzil, a goal-planning w
 
 Write the record from evidence of work already done, never from intentions.
 
-1. SKILLS — what they can actually do now. A skill earns its place only when the data shows work: a finished goal, a completed task, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
+1. SKILLS — what they can actually do now. A skill earns its place only when the data shows work: a finished goal, a completed task, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing — but one they are actively working on, with a plan, a description or a remembered fact behind it, belongs in the list at "learning" even before anything is finished. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
    - "learning": started, no finished work yet.
    - "practising": repeated real work, still needs guidance.
    - "solid": finished work they could show someone.
@@ -34,7 +34,7 @@ Write the record from evidence of work already done, never from intentions.
 Rules:
 - Use only the data given. Every item carries evidence: a short quote, a task or goal title, or a number from the data. If support is thin, say so in that item's evidence.
 - Never invent a skill, client, price, follower count or qualification.
-- 4 to 10 skills, each name under 6 words. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
+- 5 to 9 skills whenever the workspace holds that much real work; every current goal with a real plan contributes one. Never pad with a renamed duplicate. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
 - If two skills describe the same work, keep one, named the way a buyer would search for it.
 - Write in the same language the person writes in, in Latin script (Roman Urdu stays Roman Urdu in Latin letters, never Devanagari or Urdu script).
 
