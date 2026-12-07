@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono'
 import { TIMEZONE } from '../shared/config'
 import { dayKey } from '../shared/dates'
 import type { AppContext } from './env'
+import { detectTrack } from './validate'
 
 // Schema lives with the Worker: D1 has no migration runner on Freebuff Sites, so
 // tables are created on the first request of each isolate. Add statements at
@@ -178,6 +179,25 @@ const MIGRATIONS = [
   `ALTER TABLE tasks ADD COLUMN start_time TEXT`,
 ]
 
+/**
+ * Goals written before the tags existed were all filed as plain "free" goals.
+ * Read each one once and give it the tag its own words point at, so nobody has
+ * to file a goal by hand. A goal is only ever upgraded, never cleared.
+ */
+async function tagUnfiledGoals(db: D1Database): Promise<void> {
+  const rows = await db
+    .prepare(`SELECT id, title, description FROM goals WHERE track = 'free'`)
+    .all<{ id: string; title: string | null; description: string | null }>()
+    .catch(() => undefined)
+  const updates = (rows?.results ?? [])
+    .map((row) => ({ id: row.id, track: detectTrack(row.title ?? '', row.description ?? '') }))
+    .filter((row) => row.track !== 'free')
+  if (!updates.length) return
+  await db
+    .batch(updates.map((row) => db.prepare(`UPDATE goals SET track = ? WHERE id = ?`).bind(row.track, row.id)))
+    .catch(() => undefined)
+}
+
 const ready = new WeakMap<D1Database, Promise<void>>()
 
 export function ensureSchema(db: D1Database): Promise<void> {
@@ -187,6 +207,7 @@ export function ensureSchema(db: D1Database): Promise<void> {
       .batch(SCHEMA.map((sql) => db.prepare(sql)))
       .then(async () => {
         for (const sql of MIGRATIONS) await db.prepare(sql).run().catch(() => undefined)
+        await tagUnfiledGoals(db)
       })
       .catch((error) => {
         ready.delete(db)
