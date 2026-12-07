@@ -12,11 +12,11 @@ const BATCH = 12
 
 const SYSTEM = `You file one person's goals by what actually holds each one up, so their coach plans it the right way. Reply with one tag per goal.
 
-1. "money": the goal cannot move without money they do not have yet. Decide from what the goal really needs, not only from what its words mention: a purchase, equipment, a licence or permit, a paid course, exam or certification, a developer or app-store account, a range or club membership, travel, rent, capital. Self defence lessons, a first-aid certificate, an app store account, shooting practice and a trip all need money even when the title never says so. Titles may be Roman Urdu or misspelled; read them for meaning.
+1. "money": the goal cannot be finished without money they do not have yet. Judge by what completing it requires, not by its first steps: a purchase, equipment, a licence or permit, a paid course, exam or certification, a developer, app-store or extension-store account, a range or club membership, travel, rent, capital. Starting with free videos does not make a goal free — when the finish line is a paid certification, a store submission or an account fee, it is money. So self defence that ends in a certificate, a first-aid certification, shipping apps or a Chrome extension, shooting practice, karting, racing, a house and a trip are all money. Titles may be Roman Urdu or misspelled; read them for meaning.
 2. "timed": the goal is tied to clock hours — practice at 8 pm, a class or shift at a fixed time, pray at 5 am. Use it only when they want it done at set times of day. Something that is merely daily or regular is not timed.
-3. "free": it needs only their time and what is already free — learning from free videos, practising, writing, reading, home exercise, memorising, habits.
-4. Use the plan steps as evidence too. If a step already buys something, hires someone or pays a fee, the goal is money.
-5. Keep the current tag when the evidence is genuinely unclear. Never invent a price or a fact, and never guess from the goal's category alone.
+3. "free": it needs only their time and what is already free, with no fee, licence, account or equipment needed to finish — reading, memorising, free videos, home practice, writing.
+4. Use the plan steps as evidence. A step that buys or rents something, hires someone, pays a fee, submits to a store or earns a certification makes the goal money, even when the earlier steps cost nothing.
+5. Keep the current tag only when the evidence is genuinely unclear. Never invent a price or a fact, and never decide from the goal's category alone.
 6. Answer for every id given, using only those ids.
 
 Return JSON only, exactly this shape, with no prose around it:
@@ -64,7 +64,7 @@ export async function classifyGoalTracks(env: Env, goals: TagGoal[]): Promise<Ma
         { role: 'user', content: `${user}\n\nReturn the JSON object now, one entry for each id above.` },
       ],
       maxTokens: AGENT_TOKENS.goalTags,
-      effort: 'low',
+      effort: 'medium',
     })
 
     const parsed = readObject(text)
