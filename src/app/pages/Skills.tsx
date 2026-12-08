@@ -1,10 +1,10 @@
-import { Award, Plus, RefreshCw, Sparkles, Trash2, Trophy } from 'lucide-react'
+import { Award, ExternalLink, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Achievement, AchievementBoard, Skill, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillRecord } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat } from '../components/ui'
-import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSkills } from '../lib/api'
+import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSaveFollowers, useSkills } from '../lib/api'
 
 const LEVEL_LABEL: Record<string, string> = { practising: 'Practising', solid: 'Solid', expert: 'Expert' }
 /** Levels that count as a skill she has; anything still being learned is left out until a goal finishes. */
@@ -202,13 +202,117 @@ function AddSkillCard({ adding, onAdd }: { adding: boolean; onAdd: (input: { nam
   )
 }
 
-function RecordBody({ record, skills, onDelete, adding, onAdd }: {
+function FollowersCard({ followers, saving, onSave }: { followers: FollowerAccount[]; saving: boolean; onSave: (rows: FollowerAccount[]) => void }) {
+  const [rows, setRows] = useState<FollowerAccount[]>(followers)
+  const [platform, setPlatform] = useState('Instagram')
+  const [handle, setHandle] = useState('')
+  const [count, setCount] = useState('')
+  const [link, setLink] = useState('')
+
+  useEffect(() => setRows(followers), [followers])
+
+  const add = () => {
+    const name = platform.trim()
+    if (!name) return
+    const raw = link.trim()
+    const url = raw ? (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`) : ''
+    setRows((current) => [
+      ...current.filter((row) => row.platform.toLowerCase() !== name.toLowerCase()),
+      { platform: name, handle: handle.trim().replace(/^@/, ''), count: Number(count) || 0, link: url },
+    ])
+    setHandle('')
+    setCount('')
+    setLink('')
+  }
+
+  const total = rows.reduce((sum, row) => sum + row.count, 0)
+
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+        <Users className="size-4 text-accent" /> Follower accounts
+      </h2>
+      <p className="mt-1 text-[11.5px] text-faint">Your own accounts and their links. Saved with your record; you can open any profile from here.</p>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.6fr_auto_auto] lg:items-end">
+        <Field label="Platform">
+          <Input value={platform} onChange={(e) => setPlatform(e.target.value)} maxLength={24} placeholder="Instagram" />
+        </Field>
+        <Field label="Handle">
+          <Input value={handle} onChange={(e) => setHandle(e.target.value)} maxLength={40} placeholder="@yourname" />
+        </Field>
+        <Field label="Account link">
+          <Input value={link} onChange={(e) => setLink(e.target.value)} maxLength={300} placeholder="instagram.com/yourname" />
+        </Field>
+        <Field label="Followers">
+          <Input type="number" min={0} value={count} onChange={(e) => setCount(e.target.value)} className="w-24" placeholder="0" />
+        </Field>
+        <Button onClick={add} disabled={!platform.trim()}>
+          <Plus />
+          Add
+        </Button>
+      </div>
+
+      {rows.length ? (
+        <ul className="mt-3 space-y-1.5">
+          {rows.map((row) => (
+            <li key={row.platform} className="flex flex-wrap items-center gap-2 rounded-tile border border-line px-2.5 py-2">
+              <span className="min-w-0 flex-1 text-[12.5px] font-medium">
+                {row.platform}
+                {row.handle && <span className="ml-1.5 font-normal text-faint">@{row.handle}</span>}
+              </span>
+              {row.link && (
+                <a
+                  href={row.link}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex items-center gap-1 text-[12px] font-medium text-accent hover:underline"
+                >
+                  Open account <ExternalLink className="size-3.5" />
+                </a>
+              )}
+              <Input
+                type="number"
+                min={0}
+                aria-label={`${row.platform} followers`}
+                value={String(row.count)}
+                onChange={(e) =>
+                  setRows((current) => current.map((entry) => (entry.platform === row.platform ? { ...entry, count: Number(e.target.value) || 0 } : entry)))
+                }
+                className="h-8 w-24 text-[12.5px]"
+              />
+              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${row.platform}`} title="Remove" onClick={() => setRows((current) => current.filter((entry) => entry.platform !== row.platform))}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-[12.5px] text-faint">No accounts yet. Add the ones you already have.</p>
+      )}
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[12px] text-muted">
+          <span className="font-semibold text-fg">{total.toLocaleString()}</span> followers across {rows.length} {rows.length === 1 ? 'account' : 'accounts'}
+        </p>
+        <Button variant="primary" loading={saving} onClick={() => onSave(rows)}>
+          Save accounts
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers, adding, onAdd }: {
   record: SkillRecord | null
   skills: Skill[]
   onDelete: (id: string) => void
+  savingFollowers: boolean
+  onSaveFollowers: (rows: FollowerAccount[]) => void
   adding: boolean
   onAdd: (input: { name: string; level: string }) => void
 }) {
+  const followers = useMemo(() => record?.followers ?? [], [record])
   const expert = skills.filter((skill) => skill.level === 'expert')
   const solid = skills.filter((skill) => skill.level === 'solid')
   const practising = skills.filter((skill) => skill.level === 'practising')
@@ -284,6 +388,10 @@ function RecordBody({ record, skills, onDelete, adding, onAdd }: {
       <div className="mt-4">
         <AddSkillCard adding={adding} onAdd={onAdd} />
       </div>
+
+      <div className="mt-4">
+        <FollowersCard followers={followers} saving={savingFollowers} onSave={onSaveFollowers} />
+      </div>
     </>
   )
 }
@@ -293,6 +401,7 @@ export function SkillsPage() {
   const run = useRefreshSkills()
   const add = useAddSkill()
   const remove = useDeleteSkill()
+  const saveFollowers = useSaveFollowers()
   const achievements = useAchievements()
   const record = data?.record ?? null
   // Only skills she actually has are shown; anything still being learned appears
@@ -410,12 +519,26 @@ export function SkillsPage() {
         </div>
 
         <div className="mt-4">
-          <RecordBody record={record} skills={skills} onDelete={(id) => remove.mutate(id)} adding={add.isPending} onAdd={(input) => add.mutate(input)} />
+          <RecordBody
+            record={record}
+            skills={skills}
+            onDelete={(id) => remove.mutate(id)}
+            savingFollowers={saveFollowers.isPending}
+            onSaveFollowers={(rows) => saveFollowers.mutate(rows)}
+            adding={add.isPending}
+            onAdd={(input) => add.mutate(input)}
+          />
         </div>
 
-        {(add.error || remove.error) && (
+        {(add.error || remove.error || saveFollowers.error) && (
           <p className="mt-3 text-[12px] text-danger">
-            {add.error instanceof ApiError ? add.error.message : remove.error instanceof ApiError ? remove.error.message : 'Could not save that.'}
+            {add.error instanceof ApiError
+              ? add.error.message
+              : remove.error instanceof ApiError
+                ? remove.error.message
+                : saveFollowers.error instanceof ApiError
+                  ? saveFollowers.error.message
+                  : 'Could not save that.'}
           </p>
         )}
       </PageBody>

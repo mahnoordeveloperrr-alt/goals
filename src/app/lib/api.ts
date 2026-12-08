@@ -18,6 +18,7 @@ import type {
   SelfAnalysis,
   Skill,
   SkillBoard,
+  SkillRecord,
   Task,
   Thread,
   ThreadPage,
@@ -153,6 +154,15 @@ export function useDeleteSkill() {
   return useMutation({
     mutationFn: (id: string) => api<{ skills: Skill[] }>(`/skills/${id}`, { method: 'DELETE' }),
     onSuccess: ({ skills }) => client.setQueryData<SkillBoard>(['skills'], (data) => (data ? { ...data, skills } : data)),
+  })
+}
+
+export function useSaveFollowers() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (followers: { platform: string; handle: string; count: number; link: string }[]) =>
+      api<{ record: SkillRecord; skills: Skill[] }>('/skills/followers', { method: 'PUT', json: { followers } }),
+    onSuccess: (data) => client.setQueryData<SkillBoard>(['skills'], data),
   })
 }
 

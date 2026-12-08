@@ -362,13 +362,24 @@ export interface TalentUnlock {
   detail: string
 }
 
+/** One audience account they already have, with a link to the profile. */
+export interface FollowerAccount {
+  platform: string
+  handle: string
+  count: number
+  /** Public profile URL, opened from the card. Empty when none was given. */
+  link: string
+}
+
 /** The analysis half of the talent record: talents and finished-goal unlocks. */
 export interface SkillRecord {
   summary: string
   talents: AnalysisItem[]
   unlocked: TalentUnlock[]
   next: AnalysisItem | null
-  basis: { goals: number; achieved: number; tasksDone: number; memories: number }
+  /** Accounts with an audience she already has, entered by her with a profile link. */
+  followers: FollowerAccount[]
+  basis: { goals: number; achieved: number; tasksDone: number; memories: number; followers: number }
   /** 0 means the record holds followers but has never been analysed. */
   generatedAt: number
 }
