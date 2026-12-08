@@ -145,11 +145,6 @@ async function buildSkillContext(
       })
     lines.push(`COMPLETED WORK:\n${recent.join('\n')}`)
   }
-  lines.push(
-    followers.length
-      ? `FOLLOWERS THEY ENTERED:\n${followers.map((account) => `- ${account.platform}${account.handle ? ` @${account.handle}` : ''}: ${account.count}`).join('\n')}`
-      : 'FOLLOWERS THEY ENTERED: none.',
-  )
   const recentNotes = (notes.results as Row[])
     .map((row) => str(row.content).trim().slice(0, 300))
     .filter((content) => content && !/^Let's do my (daily|weekly) check-in\.$/.test(content))
@@ -178,8 +173,8 @@ export async function refreshSkills(env: Env, db: D1Database, owner: string): Pr
   const inserts = draft.skills.map((skill) =>
     db
       .prepare(
-        `INSERT INTO skills (id, owner_sub, name, category, level, earns, earning_note, evidence, source_goal, origin, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'ai', ?, ?)`,
+        `INSERT INTO skills (id, owner_sub, name, category, level, evidence, source_goal, origin, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'ai', ?, ?)`,
       )
       .bind(
         id(),
@@ -187,8 +182,6 @@ export async function refreshSkills(env: Env, db: D1Database, owner: string): Pr
         skill.name,
         skill.category,
         skill.level,
-        skill.earns,
-        skill.earningNote,
         skill.evidence,
         skill.sourceGoal,
         firstSeen.get(skill.name.toLowerCase()) ?? t,
@@ -201,7 +194,7 @@ export async function refreshSkills(env: Env, db: D1Database, owner: string): Pr
     summary: draft.summary,
     talents: draft.talents,
     unlocked: draft.unlocked,
-    next: draft.next,
+    next: null,
     followers,
     basis,
     generatedAt: t,

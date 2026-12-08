@@ -143,7 +143,7 @@ export function useRefreshSkills() {
 export function useAddSkill() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { name: string; category?: string; level?: string; earns?: string; earningNote?: string; evidence?: string }) =>
+    mutationFn: (input: { name: string; category?: string; level?: string; evidence?: string }) =>
       api<{ skills: Skill[] }>('/skills', { method: 'POST', json: input }),
     onSuccess: ({ skills }) => client.setQueryData<SkillBoard>(['skills'], (data) => (data ? { ...data, skills } : data)),
   })

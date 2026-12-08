@@ -1,52 +1,41 @@
 // The talent record: what the person can actually do, which finished goal added
-// a talent, what they could be paid for now, and what to build next. It reads
-// work that was recorded — completed tasks, ticked levels, achieved goals — so
-// it cannot flatter someone for a goal they only wrote down.
+// a talent, and the strengths visible across their work. It reads work that was
+// recorded — completed tasks, ticked levels, achieved goals — so it cannot
+// flatter someone for a goal they only wrote down.
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
-import type { AnalysisItem, SkillEarns, SkillLevel, TalentUnlock } from '../../shared/types'
+import type { AnalysisItem, SkillLevel, TalentUnlock } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
 
-const LEVELS: readonly SkillLevel[] = ['learning', 'practising', 'solid', 'expert']
-const EARNS: readonly SkillEarns[] = ['now', 'soon', 'no']
+const LEVELS: readonly SkillLevel[] = ['practising', 'solid', 'expert']
 
-const SYSTEM = `You keep one person's talent record in Manzil, a goal-planning workspace. You receive everything the workspace has recorded about them: what they wrote about themselves, remembered facts, their goals (including finished ones), the work they completed, the roadmap levels they ticked, the followers they entered, and today's date.
+const SYSTEM = `You keep one person's talent record in Manzil, a goal-planning workspace. You receive everything the workspace has recorded about them: what they wrote about themselves, remembered facts, their goals (including finished ones), the work they completed, the roadmap levels they ticked, and today's date.
 
-Write the record from evidence of work already done, never from intentions.
+Write the record only from work already done, never from intentions. This record lists talents the person HAS — never their gaps, never anything they are only starting, and never anything about money or earning.
 
-1. SKILLS — what they can actually do now. A skill earns its place only when the data shows work: a finished goal, a completed task, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing — but one they are actively working on, with a plan, a description or a remembered fact behind it, belongs in the list at "learning" even before anything is finished. A goal that trains a named capability (a course, certification, sport, language, craft, first aid, self defence, shooting, driving) is itself a skill at "learning". Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
-   - "learning": started, no finished work yet.
+1. SKILLS — what they can actually do now. A skill belongs here only when the data shows real work: finished work, repeated practice, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing, and a goal they have only just started is not a skill yet: leave it out, because it is added once the goal is finished. A finished goal that trained a named capability (a course, certification, sport, language, craft, first aid, self defence, driving) is a skill. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
    - "practising": repeated real work, still needs guidance.
    - "solid": finished work they could show someone.
    - "expert": long experience, paid or teaching-level.
-2. EARNS — whether they could be paid for it now:
-   - "now": solid or expert, and there is an ordinary way to be paid for it: freelancing or a service, teaching, selling a product, or an audience of followers. Not having been paid yet does not lower this; almost everyone starts with no clients, so a solid skill with a normal market is "now".
-   - "soon": practising, or solid in something that needs one finished portfolio piece, account or certificate before a buyer would pay.
-   - "no": personal, hobby, or barely started.
-   earningNote: the exact thing to sell and who buys it or where ("edit wedding photos for local studios", "build small Chrome extensions for Shopify stores on Fiverr"). One sentence. Never promise money or a guaranteed amount.
-3. TALENTS — 2 to 4 natural strengths visible across the data (how they work, not what they own): teaching, writing, finishing hard things, a design eye, discipline with habits, explaining, building. Evidence each.
-4. UNLOCKED — 0 to 4 talents a FINISHED goal produced. Only goals marked achieved or at 100%. "talent" is the capability, "goal" is the exact goal title from the data, "detail" is one sentence on what finishing it proved. If no goal is finished, return an empty list — never credit an unfinished goal.
-5. NEXT — the single skill that would most raise their earning next, as {title, detail, evidence}. detail is the first concrete step they can start this week.
-6. FOLLOWERS — the counts in the data are theirs. Use them when weighing whether an audience can earn (audience-based earning needs an audience); never invent a platform, handle or number, and never estimate.
-7. summary: two or three sentences, second person: what they can do, what is new, what it is worth. No flattery.
+2. TALENTS — 2 to 4 natural strengths visible across the data (how they work, not what they own): teaching, writing, finishing hard things, a design eye, discipline with habits, explaining, building. Evidence each.
+3. UNLOCKED — 0 to 4 talents a FINISHED goal produced. Only goals marked achieved or at 100%. "talent" is the capability, "goal" is the exact goal title from the data, "detail" is one sentence on what finishing it proved. If no goal is finished, return an empty list — never credit an unfinished goal.
+4. summary: two or three sentences, second person: what they can do and what is new. No flattery.
 
 Rules:
 - Use only the data given. Every item carries evidence: a short quote, a task or goal title, or a number from the data. If support is thin, say so in that item's evidence.
-- Never invent a skill, client, price, follower count or qualification.
-- 5 to 9 skills whenever the workspace holds that much real work; every current goal with a real plan contributes one. Never pad with a renamed duplicate. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
-- If two skills describe the same work, keep one, named the way a buyer would search for it.
+- Never invent a skill, qualification or client.
+- 3 to 8 skills whenever the workspace holds that much real work. Never pad with a renamed duplicate. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
+- If two skills describe the same work, keep one, named the way a client or employer would search for it.
 - Write in the same language the person writes in, in Latin script (Roman Urdu stays Roman Urdu in Latin letters, never Devanagari or Urdu script).
 
 Return only this JSON object, no prose and no code fences:
-{"summary":"","talents":[{"title":"","detail":"","evidence":""}],"skills":[{"name":"","category":"craft","level":"learning"|"practising"|"solid"|"expert","earns":"now"|"soon"|"no","earningNote":"","evidence":"","sourceGoal":""}],"unlocked":[{"talent":"","goal":"","detail":""}],"next":{"title":"","detail":"","evidence":""}}`
+{"summary":"","talents":[{"title":"","detail":"","evidence":""}],"skills":[{"name":"","category":"craft","level":"practising"|"solid"|"expert","evidence":"","sourceGoal":""}],"unlocked":[{"talent":"","goal":"","detail":""}]}`
 
 export type SkillDraftRow = {
   name: string
   category: string
   level: SkillLevel
-  earns: SkillEarns
-  earningNote: string
   evidence: string
   sourceGoal: string
 }
@@ -56,7 +45,6 @@ export type SkillDraft = {
   talents: AnalysisItem[]
   skills: SkillDraftRow[]
   unlocked: TalentUnlock[]
-  next: AnalysisItem | null
 }
 
 const s = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
@@ -109,9 +97,7 @@ function parseSkills(value: unknown): SkillDraftRow[] {
     rows.push({
       name,
       category: (s(row.category, 20) || 'craft').toLowerCase(),
-      level: LEVELS.includes(row.level as SkillLevel) ? (row.level as SkillLevel) : 'learning',
-      earns: EARNS.includes(row.earns as SkillEarns) ? (row.earns as SkillEarns) : 'no',
-      earningNote: s(row.earningNote, 260),
+      level: LEVELS.includes(row.level as SkillLevel) ? (row.level as SkillLevel) : 'practising',
       evidence: s(row.evidence, 260),
       sourceGoal: s(row.sourceGoal, 120),
     })
@@ -138,14 +124,11 @@ function parse(raw: Record<string, unknown>): SkillDraft {
   const summary = s(raw.summary, 900)
   const skills = parseSkills(raw.skills)
   if (!summary || !skills.length) throw new AiError('malformed', 'The talent record came back empty. Try again.', 502)
-  const nextRaw = raw.next && typeof raw.next === 'object' ? (raw.next as Record<string, unknown>) : null
-  const nextTitle = s(nextRaw?.title, 90)
   return {
     summary,
     talents: parseItems(raw.talents),
     skills,
     unlocked: parseUnlocked(raw.unlocked),
-    next: nextTitle ? { title: nextTitle, detail: s(nextRaw?.detail, 500), evidence: s(nextRaw?.evidence, 260) } : null,
   }
 }
 
@@ -174,7 +157,7 @@ export async function writeSkillRecord(env: Env, input: { context: string }): Pr
   } catch (error) {
     if (error instanceof AiError && error.code === 'truncated') {
       console.warn(`The ${model} talent record was cut off at ${AGENT_TOKENS.skills} tokens; retrying compactly.`)
-      raw = await run(model, Math.min(AGENT_TOKENS.skills * 2, AGENT_RETRY_TOKENS), 'Your previous answer was cut off. Return the same JSON again, compactly: at most 6 skills, shorter strings, no prose.')
+      raw = await run(model, Math.min(AGENT_TOKENS.skills * 2, AGENT_RETRY_TOKENS), 'Your previous answer was cut off. Return the same JSON again, compactly: at most 5 skills, shorter strings, no prose.')
     } else {
       const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
       const fallback = fallbackModel(env, model)

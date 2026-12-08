@@ -1,25 +1,24 @@
-import { Award, Coins, GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Award, Plus, RefreshCw, Sparkles, Trash2, Trophy } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, Skill, SkillRecord } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat } from '../components/ui'
-import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSaveFollowers, useSkills } from '../lib/api'
+import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSkills } from '../lib/api'
 
-const LEVEL_LABEL: Record<string, string> = { learning: 'Learning', practising: 'Practising', solid: 'Solid', expert: 'Expert' }
+const LEVEL_LABEL: Record<string, string> = { practising: 'Practising', solid: 'Solid', expert: 'Expert' }
+/** Levels that count as a skill she has; anything still being learned is left out until a goal finishes. */
+const LEVEL_OPTIONS = ['expert', 'solid', 'practising']
 const LEVEL_TONE: Record<string, 'neutral' | 'warning' | 'success'> = {
-  learning: 'neutral',
   practising: 'warning',
   solid: 'success',
   expert: 'success',
 }
-const EARN_LABEL: Record<string, string> = { now: 'Can earn now', soon: 'Close to earning', no: 'Not earning yet' }
 const KIND_LABEL: Record<Achievement['kind'], string> = { goal: 'Goal finished', level: 'Level completed', milestone: 'Milestone reached', task: 'Task done' }
 /** At most this many finished things are listed; the counts still show everything. */
 const ACHIEVEMENT_LIMIT = 40
 /** A skill first seen in the last week is shown as new. */
 const NEW_FOR = 7 * 86_400_000
-const NO_FOLLOWERS: FollowerAccount[] = []
 
 function SkillCard({ skill, onDelete }: { skill: Skill; onDelete: () => void }) {
   const isNew = Date.now() - skill.firstSeenAt < NEW_FOR
@@ -43,12 +42,6 @@ function SkillCard({ skill, onDelete }: { skill: Skill; onDelete: () => void }) 
         </Button>
       </div>
       {skill.evidence && <p className="mt-2 text-[12.5px] leading-relaxed text-muted">{skill.evidence}</p>}
-      {skill.earningNote && (
-        <p className="mt-2 rounded-tile bg-success-soft px-2.5 py-2 text-[12px] leading-snug text-success">
-          <span className="font-semibold">Sell: </span>
-          {skill.earningNote}
-        </p>
-      )}
       {skill.sourceGoal && (
         <p className="mt-2 flex gap-1.5 text-[11.5px] leading-snug text-faint">
           <span className="shrink-0 font-medium uppercase tracking-[0.06em]">From</span>
@@ -59,13 +52,12 @@ function SkillCard({ skill, onDelete }: { skill: Skill; onDelete: () => void }) 
   )
 }
 
-function SkillGroup({ title, hint, icon, items, onDelete }: { title: string; hint: string; icon: ReactNode; items: Skill[]; onDelete: (id: string) => void }) {
+function SkillGroup({ title, hint, items, onDelete }: { title: string; hint: string; items: Skill[]; onDelete: (id: string) => void }) {
   if (!items.length) return null
   return (
     <section>
       <div className="flex flex-wrap items-baseline gap-2">
         <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
-          {icon}
           {title}
           <span className="text-[12px] font-medium text-faint">{items.length}</span>
         </h2>
@@ -170,100 +162,14 @@ function AchievementsCard({ board, loading }: { board: AchievementBoard | undefi
   )
 }
 
-function FollowersCard({ followers, saving, onSave }: { followers: FollowerAccount[]; saving: boolean; onSave: (rows: FollowerAccount[]) => void }) {
-  const [rows, setRows] = useState<FollowerAccount[]>(followers)
-  const [platform, setPlatform] = useState('Instagram')
-  const [handle, setHandle] = useState('')
-  const [count, setCount] = useState('')
-
-  useEffect(() => setRows(followers), [followers])
-
-  const add = () => {
-    const name = platform.trim()
-    if (!name) return
-    setRows((current) => [...current.filter((row) => row.platform.toLowerCase() !== name.toLowerCase()), { platform: name, handle: handle.trim().replace(/^@/, ''), count: Number(count) || 0 }])
-    setHandle('')
-    setCount('')
-  }
-
-  const total = rows.reduce((sum, row) => sum + row.count, 0)
-
-  return (
-    <Card className="p-4">
-      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
-        <Users className="size-4 text-accent" /> Your audience
-      </h2>
-      <p className="mt-1 text-[11.5px] text-faint">
-        Follower counts have to come from you — no model can read your accounts. The analysis uses them to judge whether an audience can already earn.
-      </p>
-
-      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-end">
-        <Field label="Platform">
-          <Input value={platform} onChange={(e) => setPlatform(e.target.value)} maxLength={24} placeholder="Instagram" />
-        </Field>
-        <Field label="Handle">
-          <Input value={handle} onChange={(e) => setHandle(e.target.value)} maxLength={40} placeholder="@yourname" />
-        </Field>
-        <Field label="Followers">
-          <Input type="number" min={0} value={count} onChange={(e) => setCount(e.target.value)} className="w-24" placeholder="0" />
-        </Field>
-        <Button onClick={add} disabled={!platform.trim()}>
-          <Plus />
-          Add
-        </Button>
-      </div>
-
-      {rows.length ? (
-        <ul className="mt-3 space-y-1.5">
-          {rows.map((row) => (
-            <li key={row.platform} className="flex items-center gap-2 rounded-tile border border-line px-2.5 py-2">
-              <span className="min-w-0 flex-1 text-[12.5px] font-medium">
-                {row.platform}
-                {row.handle && <span className="ml-1.5 font-normal text-faint">@{row.handle}</span>}
-              </span>
-              <Input
-                type="number"
-                min={0}
-                aria-label={`${row.platform} followers`}
-                value={String(row.count)}
-                onChange={(e) =>
-                  setRows((current) => current.map((entry) => (entry.platform === row.platform ? { ...entry, count: Number(e.target.value) || 0 } : entry)))
-                }
-                className="h-8 w-24 text-[12.5px]"
-              />
-              <Button variant="ghost" size="icon-sm" aria-label={`Remove ${row.platform}`} title="Remove" onClick={() => setRows((current) => current.filter((entry) => entry.platform !== row.platform))}>
-                <Trash2 />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-3 text-[12.5px] text-faint">No accounts yet. Add the ones that already have an audience.</p>
-      )}
-
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-[12px] text-muted">
-          <span className="font-semibold text-fg">{total.toLocaleString()}</span> followers across {rows.length} {rows.length === 1 ? 'account' : 'accounts'}
-        </p>
-        <Button variant="primary" loading={saving} onClick={() => onSave(rows)}>
-          Save audience
-        </Button>
-      </div>
-    </Card>
-  )
-}
-
-function AddSkillCard({ adding, onAdd }: { adding: boolean; onAdd: (input: { name: string; level: string; earns: string; earningNote: string }) => void }) {
+function AddSkillCard({ adding, onAdd }: { adding: boolean; onAdd: (input: { name: string; level: string }) => void }) {
   const [name, setName] = useState('')
-  const [level, setLevel] = useState('practising')
-  const [earns, setEarns] = useState('no')
-  const [earningNote, setEarningNote] = useState('')
+  const [level, setLevel] = useState('solid')
 
   const submit = () => {
     if (!name.trim()) return
-    onAdd({ name, level, earns, earningNote })
+    onAdd({ name, level })
     setName('')
-    setEarningNote('')
   }
 
   return (
@@ -272,30 +178,18 @@ function AddSkillCard({ adding, onAdd }: { adding: boolean; onAdd: (input: { nam
         <Award className="size-4 text-accent" /> Add a skill yourself
       </h2>
       <p className="mt-1 text-[11.5px] text-faint">Anything the analysis missed. Your own entries are never removed when it runs again.</p>
-      <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <div className="mt-3 grid gap-2 sm:grid-cols-[2fr_1fr]">
         <Field label="Skill">
           <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={70} placeholder="e.g. portrait photography" />
         </Field>
         <Field label="Level">
           <Select value={level} onChange={(e) => setLevel(e.target.value)}>
-            {Object.entries(LEVEL_LABEL).map(([value, label]) => (
+            {LEVEL_OPTIONS.map((value) => (
               <option key={value} value={value}>
-                {label}
+                {LEVEL_LABEL[value]}
               </option>
             ))}
           </Select>
-        </Field>
-        <Field label="Earning">
-          <Select value={earns} onChange={(e) => setEarns(e.target.value)}>
-            {Object.entries(EARN_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="How it could earn">
-          <Input value={earningNote} onChange={(e) => setEarningNote(e.target.value)} maxLength={260} placeholder="Who pays, for what" />
         </Field>
       </div>
       <div className="mt-3 flex justify-end">
@@ -308,36 +202,31 @@ function AddSkillCard({ adding, onAdd }: { adding: boolean; onAdd: (input: { nam
   )
 }
 
-function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers, adding, onAdd }: {
+function RecordBody({ record, skills, onDelete, adding, onAdd }: {
   record: SkillRecord | null
   skills: Skill[]
   onDelete: (id: string) => void
-  savingFollowers: boolean
-  onSaveFollowers: (rows: FollowerAccount[]) => void
   adding: boolean
-  onAdd: (input: { name: string; level: string; earns: string; earningNote: string }) => void
+  onAdd: (input: { name: string; level: string }) => void
 }) {
-  const followers = useMemo(() => record?.followers ?? [], [record])
-  const totalFollowers = followers.reduce((sum, row) => sum + row.count, 0)
-  const canEarn = skills.filter((skill) => skill.earns === 'now')
-  const soon = skills.filter((skill) => skill.earns === 'soon')
-  const learning = skills.filter((skill) => skill.earns === 'no')
+  const expert = skills.filter((skill) => skill.level === 'expert')
+  const solid = skills.filter((skill) => skill.level === 'solid')
+  const practising = skills.filter((skill) => skill.level === 'practising')
   const talents = record?.talents ?? []
   const unlocked = record?.unlocked ?? []
 
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Skills recorded" value={skills.length} note={`${canEarn.length} sellable now`} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Skills you have" value={skills.length} note="counted from work you finished" />
+        <Stat label="Expert" value={expert.length} note="long experience, teaching-level" />
         <Stat label="Talent unlocks" value={unlocked.length} note="from finished goals" />
-        <Stat label="Followers" value={totalFollowers.toLocaleString()} note={followers.length ? `across ${followers.length} accounts` : 'add your accounts below'} />
-        <Stat label="Next to build" value={record?.next?.title ? '1' : '0'} note={record?.next?.title ?? 'not chosen yet'} />
       </div>
 
       <div className="mt-5 space-y-5">
-        <SkillGroup title="You can earn from these now" hint="Real work at a level someone pays for." icon={<Coins className="size-4 text-success" />} items={canEarn} onDelete={onDelete} />
-        <SkillGroup title="Close to earning" hint="One portfolio piece or first client away." icon={<Coins className="size-4 text-warning" />} items={soon} onDelete={onDelete} />
-        <SkillGroup title="Still learning" hint="Started, not sellable yet — and that is fine." icon={<GraduationCap className="size-4 text-muted" />} items={learning} onDelete={onDelete} />
+        <SkillGroup title="Expert" hint="Long experience — you could teach or lead this." items={expert} onDelete={onDelete} />
+        <SkillGroup title="Solid" hint="Finished work you could show someone." items={solid} onDelete={onDelete} />
+        <SkillGroup title="Practising" hint="You do this for real, still with guidance." items={practising} onDelete={onDelete} />
         {!skills.length && (
           <p className="rounded-tile border border-dashed border-line-strong px-4 py-6 text-center text-[12.5px] text-faint">
             No skills recorded yet. Run the analysis, or add one yourself below.
@@ -346,26 +235,6 @@ function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        <Card className="p-4">
-          <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
-            <Trophy className="size-4 text-warning" /> Talent unlocked by finished goals
-          </h2>
-          <p className="mt-1 text-[11.5px] text-faint">A goal only counts once it is achieved, so the credit is real.</p>
-          {unlocked.length ? (
-            <ol className="mt-3 space-y-3">
-              {unlocked.map((item) => (
-                <li key={`${item.talent}-${item.goal}`} className="border-t border-line pt-3 first:border-0 first:pt-0">
-                  <p className="text-[13px] font-semibold leading-snug">{item.talent}</p>
-                  <p className="mt-0.5 text-[11.5px] text-faint">after finishing {item.goal}</p>
-                  {item.detail && <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{item.detail}</p>}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="mt-3 text-[12.5px] text-faint">Nothing yet. Finish a goal and the talent it proves is written here.</p>
-          )}
-        </Card>
-
         <Card className="p-4">
           <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
             <Sparkles className="size-4 text-success" /> What you are naturally good at
@@ -390,21 +259,29 @@ function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers
             <p className="mt-3 text-[12.5px] text-faint">Run the analysis to see this.</p>
           )}
         </Card>
+
+        <Card className="p-4">
+          <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+            <Trophy className="size-4 text-warning" /> Talent unlocked by finished goals
+          </h2>
+          <p className="mt-1 text-[11.5px] text-faint">A goal only counts once it is achieved, so the credit is real.</p>
+          {unlocked.length ? (
+            <ol className="mt-3 space-y-3">
+              {unlocked.map((item) => (
+                <li key={`${item.talent}-${item.goal}`} className="border-t border-line pt-3 first:border-0 first:pt-0">
+                  <p className="text-[13px] font-semibold leading-snug">{item.talent}</p>
+                  <p className="mt-0.5 text-[11.5px] text-faint">after finishing {item.goal}</p>
+                  {item.detail && <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{item.detail}</p>}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="mt-3 text-[12.5px] text-faint">Nothing yet. Finish a goal and the talent it proves is written here.</p>
+          )}
+        </Card>
       </div>
 
-      {record?.next && (
-        <Card className="mt-4 p-4">
-          <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
-            <GraduationCap className="size-4 text-accent" /> Build this next
-          </h2>
-          <p className="mt-1 text-[13px] font-semibold leading-snug">{record.next.title}</p>
-          {record.next.detail && <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{record.next.detail}</p>}
-          {record.next.evidence && <p className="mt-1.5 text-[11.5px] text-faint">Why: {record.next.evidence}</p>}
-        </Card>
-      )}
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <FollowersCard followers={followers} saving={savingFollowers} onSave={onSaveFollowers} />
+      <div className="mt-4">
         <AddSkillCard adding={adding} onAdd={onAdd} />
       </div>
     </>
@@ -416,10 +293,11 @@ export function SkillsPage() {
   const run = useRefreshSkills()
   const add = useAddSkill()
   const remove = useDeleteSkill()
-  const saveFollowers = useSaveFollowers()
   const achievements = useAchievements()
   const record = data?.record ?? null
-  const skills = data?.skills ?? []
+  // Only skills she actually has are shown; anything still being learned appears
+  // once its goal is finished and the analysis can credit it.
+  const skills = (data?.skills ?? []).filter((skill) => skill.level !== 'learning')
   const analysed = Boolean(record?.generatedAt)
   const failure = run.error instanceof ApiError ? run.error.message : run.error ? 'Could not write the talent record. Try again.' : null
 
@@ -437,7 +315,7 @@ export function SkillsPage() {
   const header = (
     <PageHeader
       title="Skills & talent"
-      description="Everything you can do, what finished goals added, which skills could already earn, and the audience you have. It is written from the work you actually recorded, and it refreshes itself."
+      description="The skills you have and the talents your work shows, written from what you actually recorded — plus everything you have finished so far. It refreshes itself."
       actions={
         <Button onClick={() => run.mutate()} loading={run.isPending}>
           <RefreshCw className={run.isPending ? 'animate-spin' : ''} />
@@ -472,7 +350,7 @@ export function SkillsPage() {
               <Sparkles className="mx-auto mb-3 size-5 animate-pulse text-muted" />
               <h3 className="text-[14.5px] font-semibold">Reading your goals and finished work…</h3>
               <p className="mx-auto mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-muted">
-                One call lists your skills, what finished goals unlocked, what could earn now, and the next skill worth building.
+                One call lists the skills you have, the talents your work shows, and what finished goals unlocked.
               </p>
             </div>
           ) : (
@@ -481,7 +359,7 @@ export function SkillsPage() {
               title={failure ? 'The record could not be written' : 'No talent record yet'}
               description={
                 failure ??
-                'One model call reads your finished goals, completed tasks, ticked levels and memories, then writes your skills, the talents finished goals unlocked, what could earn now, and the next skill to build. Nothing is invented: every line points at work you recorded.'
+                'One model call reads your finished goals, completed tasks, ticked levels and memories, then writes the skills you have, the talents your work shows, and what finished goals unlocked. Nothing is invented: every line points at work you recorded, and nothing you are still learning is listed.'
               }
               action={
                 <Button variant="primary" onClick={() => run.mutate()} loading={run.isPending}>
@@ -493,9 +371,6 @@ export function SkillsPage() {
           {failure && <p className="mt-3 text-center text-[12px] text-faint">Your goals and work are untouched.</p>}
           <div className="mt-4">
             <AchievementsCard board={achievements.data} loading={achievements.isLoading} />
-          </div>
-          <div className="mt-4">
-            <FollowersCard followers={NO_FOLLOWERS} saving={saveFollowers.isPending} onSave={(rows) => saveFollowers.mutate(rows)} />
           </div>
         </PageBody>
       </>
@@ -535,20 +410,12 @@ export function SkillsPage() {
         </div>
 
         <div className="mt-4">
-          <RecordBody
-            record={record}
-            skills={skills}
-            onDelete={(id) => remove.mutate(id)}
-            savingFollowers={saveFollowers.isPending}
-            onSaveFollowers={(rows) => saveFollowers.mutate(rows)}
-            adding={add.isPending}
-            onAdd={(input) => add.mutate(input)}
-          />
+          <RecordBody record={record} skills={skills} onDelete={(id) => remove.mutate(id)} adding={add.isPending} onAdd={(input) => add.mutate(input)} />
         </div>
 
-        {(add.error || remove.error || saveFollowers.error) && (
+        {(add.error || remove.error) && (
           <p className="mt-3 text-[12px] text-danger">
-            {add.error instanceof ApiError ? add.error.message : remove.error instanceof ApiError ? remove.error.message : saveFollowers.error instanceof ApiError ? saveFollowers.error.message : 'Could not save that.'}
+            {add.error instanceof ApiError ? add.error.message : remove.error instanceof ApiError ? remove.error.message : 'Could not save that.'}
           </p>
         )}
       </PageBody>
