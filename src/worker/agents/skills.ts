@@ -12,20 +12,21 @@ const LEVELS: readonly SkillLevel[] = ['practising', 'solid', 'expert']
 
 const SYSTEM = `You keep one person's talent record in Manzil, a goal-planning workspace. You receive everything the workspace has recorded about them: what they wrote about themselves, remembered facts, their goals (including finished ones), the work they completed, the roadmap levels they ticked, and today's date.
 
-Write the record only from work already done, never from intentions. This record lists talents the person HAS — never their gaps, never anything they are only starting, and never anything about money or earning.
+Write the record only from work already finished, never from intentions. This record lists talents the person HAS — never their gaps, never anything they are only starting, and never anything about money or earning.
 
-1. SKILLS — what they can actually do now. A skill belongs here only when the data shows real work: finished work, repeated practice, a ticked level, a memory saying they can do it, or a goal they clearly run in real life. A goal that merely exists proves nothing, and a goal they have only just started is not a skill yet: leave it out, because it is added once the goal is finished. A finished goal that trained a named capability (a course, certification, sport, language, craft, first aid, self defence, driving) is a skill. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
-   - "practising": repeated real work, still needs guidance.
-   - "solid": finished work they could show someone.
-   - "expert": long experience, paid or teaching-level.
-2. TALENTS — 2 to 4 natural strengths visible across the data (how they work, not what they own): teaching, writing, finishing hard things, a design eye, discipline with habits, explaining, building. Evidence each.
+1. SKILLS — only what the workspace PROVES they have done. A skill needs finished recorded work: a completed task, a ticked roadmap level, a finished milestone, or an achieved goal that is that work. Count only what appears in the GOALS section (with its done counts and finished levels) and in COMPLETED WORK. Everything else is a claim, not a skill: remembered facts, things they wrote in chat, their profile text, and a goal that merely exists or is still open can never create a skill, never raise a level, and are never allowed as evidence. If the only support is a sentence like "I built three apps", leave it out — it appears once that work is actually marked done in the workspace. Name it the way a client or employer would ("portrait photography", "Chrome extension development", "first aid"), never as a goal ("get better at photos"). Level, honestly:
+   - "practising": completed tasks or ticked levels show real practice, but no finished goal yet.
+   - "solid": an achieved goal, or enough completed work that the thing is finished and could be shown.
+   - "expert": finished work repeated over a long time, or paid or teaching-level.
+   evidence: quote the completed task, ticked level or achieved goal title it rests on, with its date if present. sourceGoal: the goal title that work belongs to, or "". An empty skills list is the correct answer when nothing is finished.
+2. TALENTS — 2 to 4 natural strengths visible across the data (how they work, not what they own): teaching, writing, finishing hard things, a design eye, discipline with habits, explaining, building. Evidence each from behaviour, never from a claim about a finished thing.
 3. UNLOCKED — 0 to 4 talents a FINISHED goal produced. Only goals marked achieved or at 100%. "talent" is the capability, "goal" is the exact goal title from the data, "detail" is one sentence on what finishing it proved. If no goal is finished, return an empty list — never credit an unfinished goal.
 4. summary: two or three sentences, second person: what they can do and what is new. No flattery.
 
 Rules:
 - Use only the data given. Every item carries evidence: a short quote, a task or goal title, or a number from the data. If support is thin, say so in that item's evidence.
 - Never invent a skill, qualification or client.
-- 3 to 8 skills whenever the workspace holds that much real work. Never pad with a renamed duplicate. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
+- List only as many skills as the finished recorded work supports; one completed task is not five skills. Never pad with a renamed duplicate, and never add a skill because a goal says they will do it. category is one lowercase word: craft | tech | health | teaching | business | creative | language | people.
 - If two skills describe the same work, keep one, named the way a client or employer would search for it.
 - Write in the same language the person writes in, in Latin script (Roman Urdu stays Roman Urdu in Latin letters, never Devanagari or Urdu script).
 
@@ -123,7 +124,8 @@ function parseUnlocked(value: unknown): TalentUnlock[] {
 function parse(raw: Record<string, unknown>): SkillDraft {
   const summary = s(raw.summary, 900)
   const skills = parseSkills(raw.skills)
-  if (!summary || !skills.length) throw new AiError('malformed', 'The talent record came back empty. Try again.', 502)
+  // An empty skills list is a real answer: nothing in the workspace is finished.
+  if (!summary) throw new AiError('malformed', 'The talent record came back empty. Try again.', 502)
   return {
     summary,
     talents: parseItems(raw.talents),

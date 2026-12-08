@@ -1,28 +1,26 @@
-// GET/PUT /api/skills: the talent record — what they can do, which finished
-// goal added a talent, what they can be paid for now, and their audience.
-// POST /refresh re-reads the recorded work with one model call; POST / adds a
-// skill by hand, which every re-analysis keeps.
+// GET /api/skills: the talent record — what they can do, and which finished goal
+// added a talent. POST /refresh re-reads the recorded work with one model call;
+// POST / adds a skill by hand, which every re-analysis keeps.
 
 import { Hono } from 'hono'
 
 import { PROVIDERS } from '../../shared/config'
 import { dayKey } from '../../shared/dates'
-import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillBoard, SkillLevel, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, Skill, SkillBoard, SkillLevel, SkillRecord } from '../../shared/types'
 import { writeSkillRecord } from '../agents/skills'
 import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext, Env } from '../env'
 import { getProfile, listGoals, listMemories, listTasks } from '../store'
-import { intOrNull, oneOf, text } from '../validate'
+import { oneOf, text } from '../validate'
 
 export const skills = new Hono<AppContext>()
 
 type Row = Record<string, unknown>
 
-const LEVELS = ['learning', 'practising', 'solid', 'expert'] as const
-const EARNS = ['now', 'soon', 'no'] as const
-const EMPTY_BASIS: SkillRecord['basis'] = { goals: 0, achieved: 0, tasksDone: 0, memories: 0, followers: 0 }
+const LEVELS = ['practising', 'solid', 'expert'] as const
+const EMPTY_BASIS: SkillRecord['basis'] = { goals: 0, achieved: 0, tasksDone: 0, memories: 0 }
 
 const str = (value: unknown, fallback = ''): string => (typeof value === 'string' ? value : value == null ? fallback : String(value))
 const num = (value: unknown): number => (value == null || Number.isNaN(Number(value)) ? 0 : Number(value))
@@ -32,9 +30,7 @@ export function mapSkill(row: Row): Skill {
     id: str(row.id),
     name: str(row.name),
     category: str(row.category, 'craft'),
-    level: oneOf(row.level, LEVELS, 'learning'),
-    earns: oneOf(row.earns, EARNS, 'no'),
-    earningNote: str(row.earning_note),
+    level: oneOf(row.level, LEVELS, 'practising'),
     evidence: str(row.evidence),
     sourceGoal: str(row.source_goal),
     origin: str(row.origin, 'ai') === 'manual' ? 'manual' : 'ai',
@@ -57,7 +53,6 @@ function parseRecord(body: string): SkillRecord | null {
       talents: Array.isArray(parsed.talents) ? parsed.talents : [],
       unlocked: Array.isArray(parsed.unlocked) ? parsed.unlocked : [],
       next: parsed.next && typeof parsed.next === 'object' ? parsed.next : null,
-      followers: Array.isArray(parsed.followers) ? parsed.followers : [],
       basis: { ...EMPTY_BASIS, ...(parsed.basis ?? {}) },
       generatedAt: num(parsed.generatedAt),
     }
@@ -83,15 +78,11 @@ async function saveRecord(db: D1Database, owner: string, record: SkillRecord): P
 
 /**
  * Everything the record is written from: what they wrote, what was remembered,
- * the goals with their finished levels, the work actually completed, and the
- * followers they entered. Completed task titles are the main evidence that a
- * skill is real, so they are listed with the goal they belonged to.
+ * the goals with their finished levels, and the work actually completed.
+ * Completed task titles are the only evidence that a skill is real, so they are
+ * listed with the goal they belonged to.
  */
-async function buildSkillContext(
-  db: D1Database,
-  owner: string,
-  followers: FollowerAccount[],
-): Promise<{ context: string; basis: SkillRecord['basis'] }> {
+async function buildSkillContext(db: D1Database, owner: string): Promise<{ context: string; basis: SkillRecord['basis'] }> {
   const [profile, memories, goals, tasks, notes] = await Promise.all([
     getProfile(db, owner),
     listMemories(db, owner, 60),
@@ -152,7 +143,7 @@ async function buildSkillContext(
 
   return {
     context: lines.join('\n\n'),
-    basis: { goals: goals.length, achieved: achieved.length, tasksDone: done.length, memories: memories.length, followers: followers.length },
+    basis: { goals: goals.length, achieved: achieved.length, tasksDone: done.length, memories: memories.length },
   }
 }
 
@@ -162,9 +153,7 @@ async function buildSkillContext(
  * was first seen, so "new" on the page means genuinely new.
  */
 export async function refreshSkills(env: Env, db: D1Database, owner: string): Promise<SkillBoard> {
-  const previous = await readRecord(db, owner)
-  const followers = previous?.followers ?? []
-  const { context, basis } = await buildSkillContext(db, owner, followers)
+  const { context, basis } = await buildSkillContext(db, owner)
   const draft = await writeSkillRecord(env, { context })
 
   const existing = await listSkills(db, owner)
@@ -195,7 +184,6 @@ export async function refreshSkills(env: Env, db: D1Database, owner: string): Pr
     talents: draft.talents,
     unlocked: draft.unlocked,
     next: null,
-    followers,
     basis,
     generatedAt: t,
   }
@@ -326,17 +314,15 @@ skills.post('/', async (c) => {
   const t = now()
   await db
     .prepare(
-      `INSERT INTO skills (id, owner_sub, name, category, level, earns, earning_note, evidence, source_goal, origin, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', 'manual', ?, ?)`,
+      `INSERT INTO skills (id, owner_sub, name, category, level, evidence, source_goal, origin, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, '', 'manual', ?, ?)`,
     )
     .bind(
       id(),
       owner,
       name,
       text(input.category, 20).toLowerCase() || 'craft',
-      oneOf(input.level, LEVELS, 'practising' as SkillLevel),
-      oneOf(input.earns, EARNS, 'no'),
-      text(input.earningNote, 260),
+      oneOf(input.level, LEVELS, 'solid' as SkillLevel),
       text(input.evidence, 260),
       t,
       t,
@@ -352,32 +338,3 @@ skills.delete('/:id', async (c) => {
   return privateJson(c, { skills: await listSkills(db, owner) })
 })
 
-/** Follower counts are theirs to enter; no model call can read an account. */
-skills.put('/followers', async (c) => {
-  const db = c.get('db')
-  const owner = c.get('user').sub
-  const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
-  const list = Array.isArray(input.followers) ? input.followers : []
-  const followers: FollowerAccount[] = []
-  const seen = new Set<string>()
-  for (const item of list.slice(0, 8)) {
-    if (!item || typeof item !== 'object') continue
-    const row = item as Record<string, unknown>
-    const platform = text(row.platform, 24)
-    if (!platform || seen.has(platform.toLowerCase())) continue
-    seen.add(platform.toLowerCase())
-    followers.push({ platform, handle: text(row.handle, 40).replace(/^@/, ''), count: intOrNull(row.count, 0, 100_000_000) ?? 0 })
-  }
-  const previous = await readRecord(db, owner)
-  const record: SkillRecord = {
-    summary: previous?.summary ?? '',
-    talents: previous?.talents ?? [],
-    unlocked: previous?.unlocked ?? [],
-    next: previous?.next ?? null,
-    followers,
-    basis: { ...(previous?.basis ?? EMPTY_BASIS), followers: followers.length },
-    generatedAt: previous?.generatedAt ?? 0,
-  }
-  await saveRecord(db, owner, record)
-  return privateJson(c, { record, skills: await listSkills(db, owner) })
-})
