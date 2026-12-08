@@ -392,6 +392,28 @@ export interface SkillBoard {
   skills: Skill[]
 }
 
+/** One piece of work actually finished, with the date it was finished. */
+export interface Achievement {
+  id: string
+  kind: 'goal' | 'level' | 'milestone' | 'task'
+  title: string
+  /** Title of the goal it belongs to, or '' when it is not linked to a goal. */
+  goal: string
+  at: number
+}
+
+/**
+ * Everything finished so far, read straight from the workspace: achieved goals,
+ * ticked roadmap levels, finished milestones and completed tasks with their real
+ * dates. No model call, so it is never stale and never credits unfinished work.
+ */
+export interface AchievementBoard {
+  items: Achievement[]
+  counts: { goals: number; levels: number; milestones: number; tasks: number; total: number }
+  /** The date of the first finished thing, or null when nothing is finished. */
+  firstAt: number | null
+}
+
 /** Server-sent events on POST /api/chat. */
 export type ChatStage = 'understanding' | 'strategizing' | 'explaining'
 export type ChatEvent =

@@ -7,7 +7,7 @@ import { Hono } from 'hono'
 
 import { PROVIDERS } from '../../shared/config'
 import { dayKey } from '../../shared/dates'
-import type { FollowerAccount, Skill, SkillBoard, SkillLevel, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillBoard, SkillLevel, SkillRecord } from '../../shared/types'
 import { writeSkillRecord } from '../agents/skills'
 import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
@@ -214,6 +214,84 @@ skills.get('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   return privateJson(c, { record: await readRecord(db, owner), skills: await listSkills(db, owner) })
+})
+
+/**
+ * What they have actually finished, with the date it happened: achieved goals,
+ * ticked roadmap levels, finished milestones and completed tasks. It is read
+ * from the tables on every request — no model call — so the record is always
+ * current and can never credit work that was not done.
+ */
+skills.get('/achievements', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const [goalRows, levelRows, milestoneRows, taskRows, totals] = await Promise.all([
+    db
+      .prepare(`SELECT id, title, COALESCE(achieved_at, updated_at) AS at FROM goals WHERE owner_sub = ? AND status = 'achieved' ORDER BY at DESC LIMIT 120`)
+      .bind(owner)
+      .all(),
+    db
+      .prepare(
+        `SELECT s.id, s.title, g.title AS goal, COALESCE(s.done_at, s.created_at) AS at
+         FROM goal_steps s JOIN goals g ON g.id = s.goal_id AND g.owner_sub = s.owner_sub
+         WHERE s.owner_sub = ? AND s.done = 1 ORDER BY at DESC LIMIT 120`,
+      )
+      .bind(owner)
+      .all(),
+    db
+      .prepare(
+        `SELECT m.id, m.title, g.title AS goal, COALESCE(m.done_at, m.created_at) AS at
+         FROM milestones m JOIN goals g ON g.id = m.goal_id AND g.owner_sub = m.owner_sub
+         WHERE m.owner_sub = ? AND m.status = 'done' ORDER BY at DESC LIMIT 120`,
+      )
+      .bind(owner)
+      .all(),
+    db
+      .prepare(
+        `SELECT t.id, t.title, COALESCE(g.title, '') AS goal, COALESCE(t.completed_at, t.created_at) AS at
+         FROM tasks t LEFT JOIN goals g ON g.id = t.goal_id AND g.owner_sub = t.owner_sub
+         WHERE t.owner_sub = ? AND t.status = 'done' ORDER BY at DESC LIMIT 200`,
+      )
+      .bind(owner)
+      .all(),
+    db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM goals WHERE owner_sub = ? AND status = 'achieved') AS goals,
+           (SELECT COUNT(*) FROM goal_steps WHERE owner_sub = ? AND done = 1) AS levels,
+           (SELECT COUNT(*) FROM milestones WHERE owner_sub = ? AND status = 'done') AS milestones,
+           (SELECT COUNT(*) FROM tasks WHERE owner_sub = ? AND status = 'done') AS tasks,
+           (SELECT MIN(at) FROM (
+              SELECT COALESCE(achieved_at, updated_at) AS at FROM goals WHERE owner_sub = ? AND status = 'achieved'
+              UNION ALL SELECT COALESCE(done_at, created_at) FROM goal_steps WHERE owner_sub = ? AND done = 1
+              UNION ALL SELECT COALESCE(done_at, created_at) FROM milestones WHERE owner_sub = ? AND status = 'done'
+              UNION ALL SELECT COALESCE(completed_at, created_at) FROM tasks WHERE owner_sub = ? AND status = 'done'
+           )) AS first`,
+      )
+      .bind(owner, owner, owner, owner, owner, owner, owner, owner)
+      .first<Row>(),
+  ])
+
+  const items: Achievement[] = [
+    ...(goalRows.results as Row[]).map((row) => ({ id: str(row.id), kind: 'goal' as const, title: str(row.title), goal: '', at: num(row.at) })),
+    ...(levelRows.results as Row[]).map((row) => ({ id: str(row.id), kind: 'level' as const, title: str(row.title), goal: str(row.goal), at: num(row.at) })),
+    ...(milestoneRows.results as Row[]).map((row) => ({ id: str(row.id), kind: 'milestone' as const, title: str(row.title), goal: str(row.goal), at: num(row.at) })),
+    ...(taskRows.results as Row[]).map((row) => ({ id: str(row.id), kind: 'task' as const, title: str(row.title), goal: str(row.goal), at: num(row.at) })),
+  ]
+    .filter((item) => item.at > 0)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 60)
+
+  const counts = {
+    goals: num(totals?.goals),
+    levels: num(totals?.levels),
+    milestones: num(totals?.milestones),
+    tasks: num(totals?.tasks),
+    total: 0,
+  }
+  counts.total = counts.goals + counts.levels + counts.milestones + counts.tasks
+
+  return privateJson(c, { items, counts, firstAt: totals?.first ? num(totals.first) : null } satisfies AchievementBoard)
 })
 
 skills.post('/refresh', async (c) => {

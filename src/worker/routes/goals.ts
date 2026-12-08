@@ -145,9 +145,18 @@ goals.patch('/:id', async (c) => {
   const title = input.title === undefined ? String(existing.title) : text(input.title, 120)
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
   const description = input.description === undefined ? String(existing.description) : longText(input.description, 1_500)
+  const status = oneOf(input.status, STATUSES, String(existing.status) as (typeof STATUSES)[number])
+  // The achievements record shows when a goal was finished, so the date is kept.
+  const previousAchievedAt = typeof existing.achieved_at === 'number' ? existing.achieved_at : null
+  const achievedAt =
+    status === 'achieved'
+      ? String(existing.status) === 'achieved' && previousAchievedAt
+        ? previousAchievedAt
+        : now()
+      : null
   await db
     .prepare(
-      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
+      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, achieved_at = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
@@ -155,7 +164,8 @@ goals.patch('/:id', async (c) => {
       description,
       input.category === undefined ? String(existing.category) : text(input.category, 30) || 'personal',
       oneOf(input.track, TRACKS, String(existing.track ?? 'free') as (typeof TRACKS)[number]),
-      oneOf(input.status, STATUSES, String(existing.status) as (typeof STATUSES)[number]),
+      status,
+      achievedAt,
       oneOf(input.priority, PRIORITIES, String(existing.priority) as (typeof PRIORITIES)[number]),
       oneOf(input.horizon, HORIZONS, String(existing.horizon) as (typeof HORIZONS)[number]),
       input.targetDate === undefined ? (existing.target_date as string | null) : dayOrNull(input.targetDate),
@@ -234,12 +244,18 @@ goals.patch('/:id/steps/:stepId', async (c) => {
     .first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'not_found', message: 'That level no longer exists.' }, 404)
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const wasDone = Number(existing.done) === 1
+  const done = input.done === undefined ? wasDone : Boolean(input.done)
+  // Keep the day it was first ticked, so the achievements record keeps its date.
+  const previousDoneAt = typeof existing.done_at === 'number' ? existing.done_at : null
+  const doneAt = done ? (wasDone && previousDoneAt ? previousDoneAt : now()) : null
   await db
-    .prepare(`UPDATE goal_steps SET title = ?, detail = ?, done = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE goal_steps SET title = ?, detail = ?, done = ?, done_at = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 120) || String(existing.title),
       input.detail === undefined ? String(existing.detail) : text(input.detail, 400),
-      input.done === undefined ? Number(existing.done) : input.done ? 1 : 0,
+      done ? 1 : 0,
+      doneAt,
       owner,
       stepId,
     )
@@ -321,13 +337,17 @@ goals.patch('/:id/milestones/:milestoneId', async (c) => {
   const existing = await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? AND goal_id = ? AND id = ?`).bind(owner, goalId, milestoneId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'not_found', message: 'That milestone no longer exists.' }, 404)
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const status = oneOf(input.status, WORK_STATUSES, String(existing.status) as (typeof WORK_STATUSES)[number])
+  const previousDoneAt = typeof existing.done_at === 'number' ? existing.done_at : null
+  const doneAt = status === 'done' ? (String(existing.status) === 'done' && previousDoneAt ? previousDoneAt : now()) : null
   await db
-    .prepare(`UPDATE milestones SET title = ?, detail = ?, due_date = ?, status = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE milestones SET title = ?, detail = ?, due_date = ?, status = ?, done_at = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 160) || String(existing.title),
       input.detail === undefined ? String(existing.detail) : longText(input.detail, 600),
       input.dueDate === undefined ? (existing.due_date as string | null) : dayOrNull(input.dueDate),
-      oneOf(input.status, WORK_STATUSES, String(existing.status) as (typeof WORK_STATUSES)[number]),
+      status,
+      doneAt,
       owner,
       milestoneId,
     )

@@ -1,10 +1,10 @@
 import { Award, Coins, GraduationCap, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import type { FollowerAccount, Skill, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillRecord } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat } from '../components/ui'
-import { ApiError, useAddSkill, useDeleteSkill, useRefreshSkills, useSaveFollowers, useSkills } from '../lib/api'
+import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSaveFollowers, useSkills } from '../lib/api'
 
 const LEVEL_LABEL: Record<string, string> = { learning: 'Learning', practising: 'Practising', solid: 'Solid', expert: 'Expert' }
 const LEVEL_TONE: Record<string, 'neutral' | 'warning' | 'success'> = {
@@ -14,6 +14,9 @@ const LEVEL_TONE: Record<string, 'neutral' | 'warning' | 'success'> = {
   expert: 'success',
 }
 const EARN_LABEL: Record<string, string> = { now: 'Can earn now', soon: 'Close to earning', no: 'Not earning yet' }
+const KIND_LABEL: Record<Achievement['kind'], string> = { goal: 'Goal finished', level: 'Level completed', milestone: 'Milestone reached', task: 'Task done' }
+/** At most this many finished things are listed; the counts still show everything. */
+const ACHIEVEMENT_LIMIT = 40
 /** A skill first seen in the last week is shown as new. */
 const NEW_FOR = 7 * 86_400_000
 const NO_FOLLOWERS: FollowerAccount[] = []
@@ -74,6 +77,96 @@ function SkillGroup({ title, hint, icon, items, onDelete }: { title: string; hin
         ))}
       </div>
     </section>
+  )
+}
+
+/**
+ * The record of what is already finished, newest first and grouped by month.
+ * It is read from the workspace itself, so it needs no analysis and cannot
+ * credit anything that was not actually completed.
+ */
+function AchievementsCard({ board, loading }: { board: AchievementBoard | undefined; loading: boolean }) {
+  const items = board?.items ?? []
+  const counts = board?.counts
+  const months = useMemo(() => {
+    const groups = new Map<string, { key: string; label: string; items: Achievement[] }>()
+    for (const item of items.slice(0, ACHIEVEMENT_LIMIT)) {
+      const date = new Date(item.at)
+      const key = `${date.getFullYear()}-${date.getMonth()}`
+      const group = groups.get(key) ?? { key, label: date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }), items: [] }
+      group.items.push(item)
+      groups.set(key, group)
+    }
+    return [...groups.values()]
+  }, [items])
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+          <Trophy className="size-4 text-warning" /> Achievements so far
+        </h2>
+        {counts && counts.total > 0 && <Badge tone="success">{counts.total} finished</Badge>}
+        {board?.firstAt && (
+          <span className="text-[11.5px] text-faint">since {new Date(board.firstAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span>
+        )}
+      </div>
+      <p className="mt-1 text-[11.5px] text-faint">
+        Every goal, roadmap level, milestone and task you actually finished, with the date it happened. Read straight from your workspace each time you open this page, so
+        it keeps itself current — no analysis needed.
+      </p>
+
+      {loading ? (
+        <div className="mt-3 h-24 animate-pulse rounded-tile bg-surface-2/60" />
+      ) : counts && counts.total > 0 ? (
+        <>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { label: 'Goals finished', value: counts.goals },
+              { label: 'Levels completed', value: counts.levels },
+              { label: 'Milestones', value: counts.milestones },
+              { label: 'Tasks done', value: counts.tasks },
+            ].map((entry) => (
+              <div key={entry.label} className="rounded-tile border border-line px-2.5 py-2">
+                <p className="text-[11px] text-faint">{entry.label}</p>
+                <p className="text-[15px] font-semibold">{entry.value}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 space-y-4">
+            {months.map((month) => (
+              <section key={month.key}>
+                <div className="flex items-baseline gap-2">
+                  <h3 className="text-[12px] font-semibold">{month.label}</h3>
+                  <span className="text-[11px] text-faint">{month.items.length}</span>
+                </div>
+                <ul className="mt-1.5 space-y-1.5">
+                  {month.items.map((item) => (
+                    <li key={`${item.kind}-${item.id}`} className="flex gap-2.5">
+                      <span className="w-11 shrink-0 pt-0.5 text-[11px] text-faint">
+                        {new Date(item.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[12.5px] font-medium leading-snug">{item.title}</span>
+                        <span className="block text-[11px] leading-snug text-faint">
+                          {KIND_LABEL[item.kind]}
+                          {item.goal ? ` · ${item.goal}` : ''}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+          {counts.total > items.length && <p className="mt-3 text-[11px] text-faint">Showing the latest {Math.min(items.length, ACHIEVEMENT_LIMIT)} of {counts.total}.</p>}
+        </>
+      ) : (
+        <p className="mt-3 rounded-tile border border-dashed border-line-strong px-3 py-4 text-center text-[12.5px] text-faint">
+          Nothing finished yet. Tick a task or a roadmap level and it lands here with the date you finished it.
+        </p>
+      )}
+    </Card>
   )
 }
 
@@ -324,6 +417,7 @@ export function SkillsPage() {
   const add = useAddSkill()
   const remove = useDeleteSkill()
   const saveFollowers = useSaveFollowers()
+  const achievements = useAchievements()
   const record = data?.record ?? null
   const skills = data?.skills ?? []
   const analysed = Boolean(record?.generatedAt)
@@ -398,6 +492,9 @@ export function SkillsPage() {
           )}
           {failure && <p className="mt-3 text-center text-[12px] text-faint">Your goals and work are untouched.</p>}
           <div className="mt-4">
+            <AchievementsCard board={achievements.data} loading={achievements.isLoading} />
+          </div>
+          <div className="mt-4">
             <FollowersCard followers={NO_FOLLOWERS} saving={saveFollowers.isPending} onSave={(rows) => saveFollowers.mutate(rows)} />
           </div>
         </PageBody>
@@ -432,6 +529,10 @@ export function SkillsPage() {
             {failure} The record below is the last one that succeeded.
           </p>
         )}
+
+        <div className="mt-4">
+          <AchievementsCard board={achievements.data} loading={achievements.isLoading} />
+        </div>
 
         <div className="mt-4">
           <RecordBody

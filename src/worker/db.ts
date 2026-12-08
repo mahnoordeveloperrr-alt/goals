@@ -196,6 +196,10 @@ const SCHEMA = [
 const MIGRATIONS = [
   `ALTER TABLE goals ADD COLUMN track TEXT NOT NULL DEFAULT 'free'`,
   `ALTER TABLE tasks ADD COLUMN start_time TEXT`,
+  // The achievements record needs the date each thing was actually finished.
+  `ALTER TABLE goals ADD COLUMN achieved_at INTEGER`,
+  `ALTER TABLE goal_steps ADD COLUMN done_at INTEGER`,
+  `ALTER TABLE milestones ADD COLUMN done_at INTEGER`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()

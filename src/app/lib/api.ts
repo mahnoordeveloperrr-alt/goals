@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
 import type {
+  AchievementBoard,
   CheckinStatus,
   Goal,
   GoalDetail,
@@ -62,7 +63,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -126,6 +127,10 @@ export function useClearSelfAnalysis() {
 
 export const useSkills = () =>
   useQuery({ queryKey: ['skills'], queryFn: () => api<SkillBoard>('/skills'), staleTime: 60_000 })
+
+/** Finished work with its dates, read from the tables — no model call, no cost. */
+export const useAchievements = () =>
+  useQuery({ queryKey: ['achievements'], queryFn: () => api<AchievementBoard>('/skills/achievements'), staleTime: 60_000 })
 
 export function useRefreshSkills() {
   const client = useQueryClient()
