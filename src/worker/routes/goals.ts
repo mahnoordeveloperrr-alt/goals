@@ -146,6 +146,14 @@ goals.patch('/:id', async (c) => {
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
   const description = input.description === undefined ? String(existing.description) : longText(input.description, 1_500)
   const status = oneOf(input.status, STATUSES, String(existing.status) as (typeof STATUSES)[number])
+  // Finishing a goal asks for proof: the app never declares work done on its own.
+  const evidence = input.evidence === undefined ? String(existing.evidence ?? '') : longText(input.evidence, 600)
+  if (status === 'achieved' && String(existing.status) !== 'achieved' && !evidence) {
+    return c.json({ error: 'evidence', message: 'Show your proof that this goal is done: a link to the work, the post, the file, or a line on what you did.' }, 400)
+  }
+  const previousEvidenceAt = typeof existing.evidence_at === 'number' ? existing.evidence_at : null
+  const evidenceChanged = evidence !== String(existing.evidence ?? '')
+  const evidenceAt = status === 'achieved' ? (evidenceChanged || !previousEvidenceAt ? now() : previousEvidenceAt) : null
   // The achievements record shows when a goal was finished, so the date is kept.
   const previousAchievedAt = typeof existing.achieved_at === 'number' ? existing.achieved_at : null
   const achievedAt =
@@ -156,7 +164,7 @@ goals.patch('/:id', async (c) => {
       : null
   await db
     .prepare(
-      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, achieved_at = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, updated_at = ?
+      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, achieved_at = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, evidence = ?, evidence_at = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
@@ -170,6 +178,8 @@ goals.patch('/:id', async (c) => {
       oneOf(input.horizon, HORIZONS, String(existing.horizon) as (typeof HORIZONS)[number]),
       input.targetDate === undefined ? (existing.target_date as string | null) : dayOrNull(input.targetDate),
       input.successMetric === undefined ? String(existing.success_metric) : text(input.successMetric, 240),
+      evidence,
+      evidenceAt,
       now(),
       owner,
       goalId,

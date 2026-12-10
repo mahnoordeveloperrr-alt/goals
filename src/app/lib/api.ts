@@ -277,6 +277,8 @@ export type GoalInput = {
   targetDate?: string | null
   successMetric?: string
   status?: string
+  /** Proof she writes when she marks the goal achieved. */
+  evidence?: string
 }
 
 export function useCreateGoal() {

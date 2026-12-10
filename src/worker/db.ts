@@ -241,6 +241,9 @@ const MIGRATIONS = [
   `ALTER TABLE goals ADD COLUMN achieved_at INTEGER`,
   `ALTER TABLE goal_steps ADD COLUMN done_at INTEGER`,
   `ALTER TABLE milestones ADD COLUMN done_at INTEGER`,
+  // A finished goal asks for proof, so her own proof line and its date are kept.
+  `ALTER TABLE goals ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE goals ADD COLUMN evidence_at INTEGER`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()

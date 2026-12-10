@@ -55,6 +55,9 @@ export interface Goal {
   horizon: Horizon
   targetDate: string | null
   successMetric: string
+  /** Her proof that the goal is done: a link, a file link, or a line. */
+  evidence: string
+  evidenceAt: number | null
   progress: number
   createdAt: number
   updatedAt: number

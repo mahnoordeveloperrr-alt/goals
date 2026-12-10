@@ -59,6 +59,8 @@ export function mapGoal(row: Row): Goal {
     horizon: str(row.horizon, 'quarter') as Goal['horizon'],
     targetDate: nullableStr(row.target_date),
     successMetric: str(row.success_metric),
+    evidence: str(row.evidence),
+    evidenceAt: nullableNum(row.evidence_at),
     progress: progressOf(status, counts),
     createdAt: num(row.created_at),
     updatedAt: num(row.updated_at),

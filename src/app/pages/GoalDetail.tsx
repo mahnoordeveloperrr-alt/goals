@@ -5,7 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { shortDate, todayKey } from '../../shared/dates'
 import type { Goal, GoalStep, Milestone, Task } from '../../shared/types'
 import { PageBody } from '../components/Shell'
-import { Badge, Button, ConfirmDialog, EmptyState, Input, Progress, Select, useToast } from '../components/ui'
+import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, Textarea, useToast } from '../components/ui'
 import {
   useAddGoalStep,
   useAddMilestone,
@@ -32,6 +32,9 @@ export function GoalDetail() {
   const updateGoal = useUpdateGoal()
   const deleteGoal = useDeleteGoal()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  // A finished goal asks her for proof before the status is written.
+  const [proofOpen, setProofOpen] = useState(false)
+  const [proof, setProof] = useState('')
 
   if (isLoading) {
     return (
@@ -120,6 +123,11 @@ export function GoalDetail() {
                 value={goal.status}
                 onChange={(e) => {
                   const status = e.target.value
+                  if (status === 'achieved' && goal.status !== 'achieved') {
+                    setProof(goal.evidence)
+                    setProofOpen(true)
+                    return
+                  }
                   updateGoal.mutate(
                     { id: goal.id, patch: { status } },
                     { onSuccess: () => toast(`Goal marked ${status}`), onError: () => toast('Could not update the goal', 'danger') },
@@ -160,6 +168,12 @@ export function GoalDetail() {
             <Meta label="Measure" value={goal.successMetric || 'Not set'} />
           </div>
           <Progress className="mt-3" value={goal.progress} tone={goal.status === 'achieved' ? 'success' : 'accent'} />
+          {goal.evidence && (
+            <div className="mt-3 rounded-tile bg-surface-2/60 px-3 py-2">
+              <p className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-faint">Proof of the win</p>
+              <p className="mt-1 break-words text-[12.5px] leading-relaxed">{goal.evidence}</p>
+            </div>
+          )}
         </div>
 
         <GoalRoadmap goal={goal} />
@@ -169,6 +183,47 @@ export function GoalDetail() {
           <Tasks goalId={goal.id} items={open} done={done} milestones={milestones} />
         </div>
       </PageBody>
+      <Dialog
+        open={proofOpen}
+        onClose={() => setProofOpen(false)}
+        title="Show your proof"
+        description="This goal is done. Write how you know, or paste a link to the work, the post, the file or the message."
+        footer={
+          <>
+            <Button onClick={() => setProofOpen(false)}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={updateGoal.isPending}
+              disabled={!proof.trim()}
+              onClick={() =>
+                updateGoal.mutate(
+                  { id: goal.id, patch: { status: 'achieved', evidence: proof.trim() } },
+                  {
+                    onSuccess: () => {
+                      setProofOpen(false)
+                      toast('Goal marked achieved with proof')
+                    },
+                    onError: (error) => toast(error instanceof Error ? error.message : 'Could not update the goal', 'danger'),
+                  },
+                )
+              }
+            >
+              Mark achieved
+            </Button>
+          </>
+        }
+      >
+        <Field label="Proof" hint="A line is enough. A link is stronger: a post, a finished file, a payment, or a message.">
+          <Textarea
+            value={proof}
+            onChange={(e) => setProof(e.target.value)}
+            maxLength={600}
+            rows={3}
+            placeholder="e.g. Posted my first video — instagram.com/p/..."
+            aria-label="Proof"
+          />
+        </Field>
+      </Dialog>
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
