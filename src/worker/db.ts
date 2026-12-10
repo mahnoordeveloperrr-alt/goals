@@ -248,18 +248,43 @@ const MIGRATIONS = [
 
 const ready = new WeakMap<D1Database, Promise<void>>()
 
+function noteProblem(message: string): void {
+  console.warn('Schema problem:', message)
+}
+
+async function initSchema(db: D1Database): Promise<void> {
+  try {
+    await db.batch(SCHEMA.map((sql) => db.prepare(sql)))
+  } catch (error) {
+    // One bad statement must not take every route down: retry them one by one
+    // and keep the ones that fail.
+    noteProblem(`batch: ${error instanceof Error ? error.message : String(error)}`)
+    for (const sql of SCHEMA) {
+      try {
+        await db.prepare(sql).run()
+      } catch (inner) {
+        noteProblem(`${sql.slice(0, 80)}: ${inner instanceof Error ? inner.message : String(inner)}`)
+      }
+    }
+  }
+  for (const sql of MIGRATIONS) {
+    try {
+      await db.prepare(sql).run()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      // A duplicate column means the database already has it; that is fine.
+      if (!/duplicate column/i.test(message)) noteProblem(`${sql.slice(0, 80)}: ${message}`)
+    }
+  }
+}
+
 export function ensureSchema(db: D1Database): Promise<void> {
   let pending = ready.get(db)
   if (!pending) {
-    pending = db
-      .batch(SCHEMA.map((sql) => db.prepare(sql)))
-      .then(async () => {
-        for (const sql of MIGRATIONS) await db.prepare(sql).run().catch(() => undefined)
-      })
-      .catch((error) => {
-        ready.delete(db)
-        throw error
-      })
+    pending = initSchema(db).catch((error) => {
+      ready.delete(db)
+      throw error
+    })
     ready.set(db, pending)
   }
   return pending
