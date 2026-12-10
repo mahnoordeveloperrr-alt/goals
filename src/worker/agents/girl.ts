@@ -20,11 +20,14 @@ The notes come sorted under four parts:
 
 Say exactly two things:
 
-1. now — two or three sentences, second person, on where she stands today. Only from her notes: what she already says she has, what she admits is missing, the pattern in her mistakes. No flattery, no pity, no diagnosis.
+1. now — two or three sentences, second person, on where she stands today. Only from her notes: the girl she aims at, what she admits is missing, the pattern in her mistakes and problems. No flattery, no pity, no diagnosis.
 2. left — 3 to 6 things still not in place before she becomes that girl. Each item:
-   - title: at most eight words, named the way she named it.
-   - detail: one or two sentences on what is missing, taken from her own lines.
-   - from: a short exact quote of the note it comes from (her words, not your paraphrase).
+   - title: a short phrase of what is still missing, four to eight words, in her language. Never a single word, never a bare adjective (write "Finish what you start", not "finishing").
+   - detail: one sentence on what she does not have yet or still does, in her language. Do not repeat the quote.
+   - from: an exact quote of the one note it comes from (her words, not your paraphrase).
+   Use her missing, mistake and problem notes for the gaps. One item per note: if a note is one long line with four traits in it, pick the one gap that line is really about, not four copies of it.
+
+Language: her notes are mostly Roman Urdu, so write now, every title and every detail in Roman Urdu in Latin letters. Do not answer in English because this instruction is in English, and never use Urdu or Arabic script.
 
 Hard rules:
 - Use only her notes. Never add a trait, habit, goal, strength, skill, resource, timeline or fact she did not write.
@@ -64,18 +67,24 @@ export type GirlDraft = Pick<GirlReading, 'now' | 'left'>
 function parse(raw: Record<string, unknown>): GirlDraft {
   const now = s(raw.now, 700)
   if (!now) throw new AiError('malformed', 'The reading came back empty. Try again.', 502)
-  const left: GirlLeft[] = Array.isArray(raw.left)
-    ? raw.left
-        .map((item) => {
-          if (!item || typeof item !== 'object') return null
-          const row = item as Record<string, unknown>
-          const title = s(row.title, 90)
-          if (!title) return null
-          return { title, detail: s(row.detail, 320), from: s(row.from, 200) }
-        })
-        .filter((item): item is GirlLeft => item !== null)
-        .slice(0, 6)
-    : []
+  // One gap per line of hers: a model that splits one line into four traits is
+  // repeating her, not reading her, so the repeats are dropped here.
+  const left: GirlLeft[] = []
+  const seen = new Set<string>()
+  if (Array.isArray(raw.left)) {
+    for (const item of raw.left) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as Record<string, unknown>
+      const title = s(row.title, 90)
+      if (!title) continue
+      const from = s(row.from, 200)
+      const key = (from || title).toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      left.push({ title, detail: s(row.detail, 320), from })
+      if (left.length === 6) break
+    }
+  }
   return { now, left }
 }
 
