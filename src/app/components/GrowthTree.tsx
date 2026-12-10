@@ -20,7 +20,7 @@ const BASE_Y = 226
 
 const LEAF_COLOURS = ['#6f8f5a', '#7e9d64', '#5f7f4f', '#8aa772', '#75945e']
 const BLOSSOM = '#d98b6a'
-const BARK = '#8b6a4b'
+const BARK = '#a37c52'
 
 type Branch = {
   d: string
@@ -57,14 +57,14 @@ function buildTree(): Branch[] {
       y: y2,
     })
     if (depth >= 5) return
-    const kids = depth === 0 ? 2 : rng() < 0.35 ? 3 : 2
+    const kids = depth <= 1 ? 3 : rng() < 0.4 ? 3 : 2
     for (let i = 0; i < kids; i += 1) {
       const spread = (i - (kids - 1) / 2) * (0.5 + rng() * 0.22) + (rng() - 0.5) * 0.14
       const dir = Math.max(-Math.PI + 0.25, Math.min(-0.25, angle + spread))
       grow(x2, y2, dir, len * (0.7 + rng() * 0.08), width * 0.6, depth + 1)
     }
   }
-  grow(BASE_X, BASE_Y, -Math.PI / 2, 62, 11, 0)
+  grow(BASE_X, BASE_Y, -Math.PI / 2, 64, 12, 0)
   return branches
 }
 
@@ -90,7 +90,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
   const raw = Math.min(1, points / FULL)
   // A young tree is short with a handful of leaves; the rest opens with the work.
   const height = 0.52 + raw * 0.48
-  const leafCount = Math.max(4, Math.round(LEAF_SPOTS.length * (0.14 + raw * 0.86)))
+  const leafCount = Math.max(10, Math.round(LEAF_SPOTS.length * (0.3 + raw * 0.7)))
   const leaves = LEAF_SPOTS.slice(0, leafCount)
   const blossoms = Math.min(stats.goalsAchieved, 7)
 
@@ -113,11 +113,11 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
       <div className="mt-1 flex justify-center">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-[210px] w-full max-w-[300px]"
+          className="h-[230px] w-full max-w-[340px]"
           role="img"
           aria-label={`Your tree, ${Math.round(raw * 100)}% grown: ${stats.tasksDoneAll} tasks, ${stats.habitTicks} habit ticks and ${stats.goalsAchieved} goals finished.`}
         >
-          <ellipse cx={BASE_X} cy={BASE_Y + 5} rx={96} ry={8} fill="#000" opacity={0.06} />
+          <ellipse cx={BASE_X} cy={BASE_Y + 5} rx={72} ry={7} fill="#000" opacity={0.07} />
           <motion.g
             style={{ transformOrigin: `${BASE_X}px ${BASE_Y}px`, transformBox: 'view-box' }}
             animate={{ scale: height }}
@@ -147,7 +147,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
                   key={`leaf-${branch.d}`}
                   cx={branch.x + (index % 2 === 0 ? -4 : 4)}
                   cy={branch.y - 2}
-                  r={index % 3 === 0 ? 4.4 : 5.4}
+                  r={index % 3 === 0 ? 4.8 : 5.8}
                   fill={LEAF_COLOURS[index % LEAF_COLOURS.length]}
                   initial={{ opacity: 0, scale: 0 }}
                   animate={{ opacity: 1, scale: 1 }}
@@ -172,7 +172,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
             </motion.g>
           </motion.g>
           <path
-            d={`M 30 ${BASE_Y + 7} Q ${BASE_X} ${BASE_Y - 1} ${WIDTH - 30} ${BASE_Y + 7}`}
+            d={`M 64 ${BASE_Y + 8} Q ${BASE_X} ${BASE_Y - 1} ${WIDTH - 64} ${BASE_Y + 8}`}
             fill="none"
             stroke="#c9b79c"
             strokeWidth={2}
