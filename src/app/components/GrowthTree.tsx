@@ -6,20 +6,21 @@ import { Badge, Card } from './ui'
 
 /**
  * A tree that grows with the work she actually finished. The shape is fixed and
- * seeded, so it looks the same every time; only the number of branches, leaves
- * and flowers changes. A finished task or a habit tick gives one growth point,
- * a ticked roadmap level two, a finished milestone three and a finished goal
- * eight, so a goal visibly moves the tree.
+ * seeded, so it looks the same every time; a task or a habit tick adds one growth
+ * point, a ticked roadmap level two, a finished milestone three and a finished
+ * goal eight. More points make the tree taller and open more leaves; every
+ * finished goal becomes a blossom.
  */
 
 const FULL = 60
-const WIDTH = 340
-const HEIGHT = 300
-const BASE_X = 170
-const BASE_Y = 286
+const WIDTH = 320
+const HEIGHT = 250
+const BASE_X = 160
+const BASE_Y = 226
 
 const LEAF_COLOURS = ['#6f8f5a', '#7e9d64', '#5f7f4f', '#8aa772', '#75945e']
 const BLOSSOM = '#d98b6a'
+const BARK = '#8b6a4b'
 
 type Branch = {
   d: string
@@ -27,8 +28,6 @@ type Branch = {
   depth: number
   x: number
   y: number
-  /** 0..1: how grown the tree must be for this branch to show. */
-  unlock: number
 }
 
 /** Small seeded generator, so the tree never jumps shape between renders. */
@@ -43,38 +42,34 @@ function mulberry32(seed: number) {
 }
 
 function buildTree(): Branch[] {
-  const rng = mulberry32(11)
+  const rng = mulberry32(7)
   const branches: Branch[] = []
   const grow = (x: number, y: number, angle: number, len: number, width: number, depth: number) => {
     const x2 = x + Math.cos(angle) * len
     const y2 = y + Math.sin(angle) * len
-    const mx = (x + x2) / 2 + (rng() - 0.5) * len * 0.22
-    const my = (y + y2) / 2 + (rng() - 0.5) * len * 0.22
+    const mx = (x + x2) / 2 + (rng() - 0.5) * len * 0.16
+    const my = (y + y2) / 2 + (rng() - 0.5) * len * 0.16
     branches.push({
       d: `M ${x.toFixed(1)} ${y.toFixed(1)} Q ${mx.toFixed(1)} ${my.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
       width,
       depth,
       x: x2,
       y: y2,
-      unlock: 0,
     })
-    if (depth >= 4) return
-    const kids = depth === 0 ? 2 : rng() < 0.3 ? 3 : 2
+    if (depth >= 5) return
+    const kids = depth === 0 ? 2 : rng() < 0.35 ? 3 : 2
     for (let i = 0; i < kids; i += 1) {
-      const spread = (i - (kids - 1) / 2) * (0.55 + rng() * 0.3) + (rng() - 0.5) * 0.18
-      const dir = Math.max(-Math.PI + 0.2, Math.min(-0.2, angle + spread))
-      grow(x2, y2, dir, len * (0.7 + rng() * 0.1), width * 0.62, depth + 1)
+      const spread = (i - (kids - 1) / 2) * (0.5 + rng() * 0.22) + (rng() - 0.5) * 0.14
+      const dir = Math.max(-Math.PI + 0.25, Math.min(-0.25, angle + spread))
+      grow(x2, y2, dir, len * (0.7 + rng() * 0.08), width * 0.6, depth + 1)
     }
   }
-  grow(BASE_X, BASE_Y, -Math.PI / 2, 78, 9, 0)
-  // Parents are pushed before their children, so this order also unlocks them first.
-  branches.forEach((branch, index) => {
-    branch.unlock = index / Math.max(1, branches.length - 1)
-  })
+  grow(BASE_X, BASE_Y, -Math.PI / 2, 62, 11, 0)
   return branches
 }
 
 const BRANCHES = buildTree()
+const LEAF_SPOTS = BRANCHES.filter((branch) => branch.depth >= 3)
 
 function growthOf(stats: OverviewStats) {
   return stats.tasksDoneAll + stats.habitTicks + stats.levelsDone * 2 + stats.milestonesDone * 3 + stats.goalsAchieved * 8
@@ -88,15 +83,15 @@ function progressLine(points: number) {
 
 export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading: boolean }) {
   if (loading || !stats) {
-    return <div className="h-[300px] animate-pulse rounded-card bg-surface-2/60" />
+    return <div className="h-[280px] animate-pulse rounded-card bg-surface-2/60" />
   }
 
   const points = growthOf(stats)
-  // Even with nothing finished the tree stands as a small sapling, so the card
-  // never looks broken; the rest of the canopy unlocks with the work.
-  const grown = 0.14 + Math.min(1, points / FULL) * 0.86
-  const visible = BRANCHES.filter((branch) => branch.depth === 0 || branch.unlock <= grown)
-  const leafy = visible.filter((branch) => branch.depth >= 3)
+  const raw = Math.min(1, points / FULL)
+  // A young tree is short with a handful of leaves; the rest opens with the work.
+  const height = 0.52 + raw * 0.48
+  const leafCount = Math.max(4, Math.round(LEAF_SPOTS.length * (0.14 + raw * 0.86)))
+  const leaves = LEAF_SPOTS.slice(0, leafCount)
   const blossoms = Math.min(stats.goalsAchieved, 7)
 
   return (
@@ -118,59 +113,71 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
       <div className="mt-1 flex justify-center">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-[240px] w-full max-w-[320px]"
+          className="h-[210px] w-full max-w-[300px]"
           role="img"
-          aria-label={`Your tree, ${Math.round(grown * 100)}% grown: ${stats.tasksDoneAll} tasks, ${stats.habitTicks} habit ticks and ${stats.goalsAchieved} goals finished.`}
+          aria-label={`Your tree, ${Math.round(raw * 100)}% grown: ${stats.tasksDoneAll} tasks, ${stats.habitTicks} habit ticks and ${stats.goalsAchieved} goals finished.`}
         >
-          <ellipse cx={BASE_X} cy={BASE_Y + 4} rx={110} ry={9} fill="#000" opacity={0.05} />
+          <ellipse cx={BASE_X} cy={BASE_Y + 5} rx={96} ry={8} fill="#000" opacity={0.06} />
           <motion.g
             style={{ transformOrigin: `${BASE_X}px ${BASE_Y}px`, transformBox: 'view-box' }}
-            animate={{ rotate: [-0.7, 0.7, -0.7] }}
-            transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+            animate={{ scale: height }}
+            transition={{ type: 'spring', stiffness: 70, damping: 15 }}
           >
-            {visible.map((branch) => (
-              <motion.path
-                key={branch.d}
-                d={branch.d}
-                fill="none"
-                stroke={branch.depth === 0 ? '#8b6a4b' : '#93714f'}
-                strokeWidth={branch.width}
-                strokeLinecap="round"
-                initial={{ pathLength: 0, opacity: 0 }}
-                animate={{ pathLength: 1, opacity: 1 }}
-                transition={{ duration: 0.55, delay: Math.min(branch.unlock * 0.5, 0.6), ease: 'easeOut' }}
-              />
-            ))}
+            <motion.g
+              style={{ transformOrigin: `${BASE_X}px ${BASE_Y}px`, transformBox: 'view-box' }}
+              animate={{ rotate: [-0.6, 0.6, -0.6] }}
+              transition={{ duration: 7, repeat: Infinity, ease: 'easeInOut' }}
+            >
+              {BRANCHES.map((branch) => (
+                <motion.path
+                  key={branch.d}
+                  d={branch.d}
+                  fill="none"
+                  stroke={BARK}
+                  strokeWidth={branch.width}
+                  strokeLinecap="round"
+                  initial={{ pathLength: 0, opacity: 0 }}
+                  animate={{ pathLength: 1, opacity: 1 }}
+                  transition={{ duration: 0.6, delay: Math.min(branch.depth * 0.06, 0.3), ease: 'easeOut' }}
+                />
+              ))}
 
-            {leafy.map((branch, index) => (
-              <motion.circle
-                key={`leaf-${branch.d}`}
-                cx={branch.x + (index % 2 === 0 ? -4 : 4)}
-                cy={branch.y - 2}
-                r={index % 3 === 0 ? 4.2 : 5.2}
-                fill={LEAF_COLOURS[index % LEAF_COLOURS.length]}
-                initial={{ opacity: 0, scale: 0 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.35, delay: 0.04 * (index % 10) }}
-                style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-              />
-            ))}
+              {leaves.map((branch, index) => (
+                <motion.circle
+                  key={`leaf-${branch.d}`}
+                  cx={branch.x + (index % 2 === 0 ? -4 : 4)}
+                  cy={branch.y - 2}
+                  r={index % 3 === 0 ? 4.4 : 5.4}
+                  fill={LEAF_COLOURS[index % LEAF_COLOURS.length]}
+                  initial={{ opacity: 0, scale: 0 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.35, delay: 0.04 * (index % 10) }}
+                  style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                />
+              ))}
 
-            {(blossoms > 0 ? leafy.slice(-blossoms) : []).map((branch) => (
+              {(blossoms > 0 ? leaves.slice(-blossoms) : []).map((branch) => (
                 <motion.circle
                   key={`blossom-${branch.d}`}
                   cx={branch.x}
-                  cy={branch.y - 7}
+                  cy={branch.y - 8}
                   r={3.6}
                   fill={BLOSSOM}
                   initial={{ opacity: 0, scale: 0 }}
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.35, delay: 0.2 }}
-                style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
-              />
-            ))}
+                  style={{ transformBox: 'fill-box', transformOrigin: 'center' }}
+                />
+              ))}
+            </motion.g>
           </motion.g>
-          <path d={`M 40 ${BASE_Y + 6} Q ${BASE_X} ${BASE_Y - 2} ${WIDTH - 40} ${BASE_Y + 6}`} fill="none" stroke="#c9b79c" strokeWidth={2} strokeLinecap="round" />
+          <path
+            d={`M 30 ${BASE_Y + 7} Q ${BASE_X} ${BASE_Y - 1} ${WIDTH - 30} ${BASE_Y + 7}`}
+            fill="none"
+            stroke="#c9b79c"
+            strokeWidth={2}
+            strokeLinecap="round"
+          />
         </svg>
       </div>
 
