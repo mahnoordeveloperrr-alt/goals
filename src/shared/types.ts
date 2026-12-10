@@ -270,6 +270,12 @@ export interface OverviewStats {
   habitsDoneToday: number
   habitsTotal: number
   pendingProposals: number
+  /** All-time counts the growth tree reads: every finished task, habit tick and goal. */
+  tasksDoneAll: number
+  habitTicks: number
+  levelsDone: number
+  milestonesDone: number
+  goalsAchieved: number
 }
 
 export interface Overview {

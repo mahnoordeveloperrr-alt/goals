@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { addDays, dueLabel, todayKey } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
+import { GrowthTree } from '../components/GrowthTree'
 import { Badge, Button, EmptyState, useToast } from '../components/ui'
-import { useHabits, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
+import { useHabits, useOverview, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
 
@@ -14,6 +15,7 @@ export function TodayPage() {
   const { data: habitsData, isLoading: habitsLoading } = useHabits()
   const updateTask = useUpdateTask()
   const toggleHabit = useToggleHabit()
+  const overview = useOverview()
   const toast = useToast()
 
   const [selected, setSelected] = useState(todayKey())
@@ -56,6 +58,9 @@ export function TodayPage() {
         }
       />
       <PageBody>
+        <div className="mb-4">
+          <GrowthTree stats={overview.data?.stats} loading={overview.isLoading} />
+        </div>
         <div className="mb-4 flex items-baseline justify-between gap-2">
           <p className="text-[13.5px] font-semibold">
             {isToday ? 'Today' : dueLabel(selected, today)}

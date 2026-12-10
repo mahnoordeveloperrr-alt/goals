@@ -492,12 +492,24 @@ export async function overview(db: D1Database, owner: string): Promise<Overview>
   const today = todayKey()
   const weekStart = startOfWeek(today)
   const weekEnd = addDays(weekStart, 6)
-  const [goals, habits, allTasks, trendRows, pending] = await Promise.all([
+  const [goals, habits, allTasks, trendRows, pending, totals] = await Promise.all([
     listGoals(db, owner, false),
     listHabits(db, owner),
     listTasks(db, owner, { limit: 500 }),
     db.prepare(`SELECT completed_at FROM tasks WHERE owner_sub = ? AND completed_at >= ?`).bind(owner, Date.now() - 63 * 86_400_000).all(),
     db.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE owner_sub = ? AND status = 'pending'`).bind(owner).first<{ n: number }>(),
+    // All-time counts for the growth tree: every finished thing she has, not just this week.
+    db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM tasks WHERE owner_sub = ? AND status = 'done') AS tasks_done,
+           (SELECT COUNT(*) FROM habit_logs WHERE owner_sub = ?) AS habit_ticks,
+           (SELECT COUNT(*) FROM goal_steps WHERE owner_sub = ? AND done = 1) AS levels_done,
+           (SELECT COUNT(*) FROM milestones WHERE owner_sub = ? AND status = 'done') AS milestones_done,
+           (SELECT COUNT(*) FROM goals WHERE owner_sub = ? AND status = 'achieved') AS goals_achieved`,
+      )
+      .bind(owner, owner, owner, owner, owner)
+      .first<Row>(),
   ])
   const open = allTasks.filter((t) => t.status !== 'done')
   const done = allTasks.filter((t) => t.status === 'done')
@@ -540,6 +552,11 @@ export async function overview(db: D1Database, owner: string): Promise<Overview>
       habitsDoneToday: habits.filter((h) => h.last7[6]?.done).length,
       habitsTotal: habits.length,
       pendingProposals: Number(pending?.n ?? 0),
+      tasksDoneAll: Number(totals?.tasks_done ?? 0),
+      habitTicks: Number(totals?.habit_ticks ?? 0),
+      levelsDone: Number(totals?.levels_done ?? 0),
+      milestonesDone: Number(totals?.milestones_done ?? 0),
+      goalsAchieved: Number(totals?.goals_achieved ?? 0),
     },
     goals,
     today: [...overdue, ...dueToday].slice(0, 12),
