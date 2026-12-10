@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 
 import type {
   AchievementBoard,
+  Briefing,
   CheckinStatus,
   GirlBoard,
   GirlPart,
@@ -168,6 +169,16 @@ export function useSaveFollowers() {
     mutationFn: (followers: { platform: string; handle: string; count: number; link: string }[]) =>
       api<{ record: SkillRecord; skills: Skill[] }>('/skills/followers', { method: 'PUT', json: { followers } }),
     onSuccess: (data) => client.setQueryData<SkillBoard>(['skills'], data),
+  })
+}
+
+export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<{ briefing: Briefing | null }>('/assistant') })
+
+export function useBriefMe() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ briefing: Briefing }>('/assistant', { method: 'POST' }),
+    onSuccess: ({ briefing }) => client.setQueryData(['assistant'], { briefing }),
   })
 }
 

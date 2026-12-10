@@ -1,13 +1,14 @@
 import { Check, ChevronLeft, ChevronRight, Repeat, Target } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { addDays, dueLabel, todayKey } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
+import { AssistantCard } from '../components/Assistant'
 import { GrowthTree } from '../components/GrowthTree'
 import { PhasesCard } from '../components/Phases'
 import { Badge, Button, EmptyState, useToast } from '../components/ui'
-import { useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
+import { useAssistant, useBriefMe, useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
 
@@ -19,8 +20,20 @@ export function TodayPage() {
   const overview = useOverview()
   const phases = usePhases()
   const savePhase = useSavePhase()
+  const assistant = useAssistant()
+  const brief = useBriefMe()
   const toast = useToast()
   const phaseError = savePhase.error instanceof Error ? savePhase.error.message : savePhase.error ? 'Could not save that phase.' : null
+  const briefError = brief.error instanceof Error ? brief.error.message : brief.error ? 'Could not write the briefing.' : null
+
+  // One briefing a day: open the page in the morning and it is already written.
+  const briefed = useRef(false)
+  useEffect(() => {
+    if (!assistant.data || briefed.current) return
+    if (assistant.data.briefing?.forDay === todayKey()) return
+    briefed.current = true
+    brief.mutate()
+  }, [assistant.data, brief])
 
   const [selected, setSelected] = useState(todayKey())
   const today = todayKey()
@@ -62,6 +75,15 @@ export function TodayPage() {
         }
       />
       <PageBody>
+        <div className="mb-4">
+          <AssistantCard
+            briefing={assistant.data?.briefing}
+            loading={assistant.isLoading}
+            generating={brief.isPending}
+            error={briefError}
+            onGenerate={() => brief.mutate()}
+          />
+        </div>
         <div className="mb-4">
           <GrowthTree stats={overview.data?.stats} loading={overview.isLoading} />
         </div>

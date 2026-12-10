@@ -423,6 +423,24 @@ export interface GirlReading {
   generatedAt: number
 }
 
+/** One thing the assistant puts in front of her: a reminder, or practice for what is coming. */
+export type NudgeKind = 'reminder' | 'practice'
+
+export interface Nudge {
+  kind: NudgeKind
+  title: string
+  detail: string
+}
+
+/** The day's short briefing: what she is forgetting, and what to practise before it is needed. */
+export interface Briefing {
+  greeting: string
+  nudges: Nudge[]
+  /** The day it was written for, so the page can ask for a new one each morning. */
+  forDay: string
+  generatedAt: number
+}
+
 /** The six parts of her day, in her own order. */
 export type PhaseKey = 'deen' | 'career' | 'personality' | 'skills' | 'health' | 'grooming'
 

@@ -211,6 +211,13 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS phase_logs_day ON phase_logs(owner_sub, day, phase)`,
+  // Her assistant's short briefing, saved once a day.
+  `CREATE TABLE IF NOT EXISTS assistant_briefing (
+    owner_sub TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    for_day TEXT NOT NULL DEFAULT '',
+    generated_at INTEGER NOT NULL
+  )`,
   // Her mood board: pictures she pinned by link, with a short caption.
   `CREATE TABLE IF NOT EXISTS mood_pins (
     id TEXT PRIMARY KEY,

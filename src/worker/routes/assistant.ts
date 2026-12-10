@@ -1,0 +1,144 @@
+// GET/POST /api/assistant: her personal assistant. One model call reads her six
+// phases, the tasks she owes, her habits, her goals and her own lines, then says
+// what she is forgetting and what to practise before it is needed. Saved per day
+// so the page opens for free; the button writes a new one.
+
+import { Hono } from 'hono'
+
+import { PROVIDERS } from '../../shared/config'
+import { addDays, dayKey, todayKey } from '../../shared/dates'
+import type { Briefing, PhaseKey } from '../../shared/types'
+import { writeBriefing } from '../agents/assistant'
+import { AiError, aiConfigured, providerFor } from '../ai'
+import { privateJson } from '../auth'
+import { now } from '../db'
+import type { AppContext } from '../env'
+import { getProfile, listGoals, listHabits, listTasks } from '../store'
+
+export const assistant = new Hono<AppContext>()
+
+type Row = Record<string, unknown>
+
+const PHASES: readonly PhaseKey[] = ['deen', 'career', 'personality', 'skills', 'health', 'grooming']
+
+async function readSaved(db: D1Database, owner: string): Promise<Briefing | null> {
+  const row = await db.prepare(`SELECT body FROM assistant_briefing WHERE owner_sub = ?`).bind(owner).first<Row>()
+  if (!row || typeof row.body !== 'string') return null
+  try {
+    return JSON.parse(row.body) as Briefing
+  } catch {
+    return null
+  }
+}
+
+assistant.get('/', async (c) => privateJson(c, { briefing: await readSaved(c.get('db'), c.get('user').sub) }))
+
+assistant.post('/', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  if (!aiConfigured(c.env)) {
+    const provider = PROVIDERS[providerFor(c.env)]
+    return c.json(
+      { error: 'not_configured', message: `No ${provider.label} API key is configured yet. Add ${provider.keyName} in Sites → Secrets.` },
+      503,
+    )
+  }
+
+  const today = todayKey()
+  const [profile, tasks, goals, habits, phaseRows, girlNotes] = await Promise.all([
+    getProfile(db, owner),
+    listTasks(db, owner, { limit: 500 }),
+    listGoals(db, owner, false),
+    listHabits(db, owner),
+    db
+      .prepare(`SELECT day, phase, note, done_at FROM phase_logs WHERE owner_sub = ? AND day >= ?`)
+      .bind(owner, addDays(today, -3))
+      .all(),
+    db.prepare(`SELECT part, body FROM girl_notes WHERE owner_sub = ? ORDER BY created_at ASC LIMIT 12`).bind(owner).all(),
+  ])
+
+  const open = tasks.filter((task) => task.status !== 'done')
+  const overdue = open.filter((task) => task.dueDate && task.dueDate < today)
+  const dueToday = open.filter((task) => task.dueDate === today)
+  const next3 = open.filter((task) => task.dueDate && task.dueDate > today && task.dueDate <= addDays(today, 3))
+  const doneWeek = tasks.filter((task) => task.status === 'done' && task.completedAt && dayKey(task.completedAt) >= addDays(today, -6))
+
+  const byDay = new Map<string, Map<string, { note: string; done: boolean }>>()
+  for (const row of phaseRows.results as Row[]) {
+    const day = String(row.day ?? '')
+    const phase = String(row.phase ?? '')
+    if (!day || !phase) continue
+    const inner = byDay.get(day) ?? new Map<string, { note: string; done: boolean }>()
+    inner.set(phase, { note: String(row.note ?? ''), done: Number(row.done_at ?? 0) > 0 })
+    byDay.set(day, inner)
+  }
+
+  const lines: string[] = [`TODAY: ${today}`]
+  if (profile.context.trim()) lines.push(`ABOUT HER, IN HER OWN WORDS:\n${profile.context.trim().slice(0, 1_200)}`)
+
+  lines.push(
+    `HER SIX PHASES TODAY:\n${PHASES.map((phase) => {
+      const entry = byDay.get(today)?.get(phase)
+      return `- ${phase}: ${entry?.done ? 'kept' : 'not kept yet'}${entry?.note ? ` — her line: ${entry.note}` : ''}`
+    }).join('\n')}`,
+  )
+  lines.push(
+    `HER PHASES OVER THE LAST THREE DAYS (kept days out of 3):\n${PHASES.map((phase) => {
+      const kept = [today, addDays(today, -1), addDays(today, -2)].filter((day) => byDay.get(day)?.get(phase)?.done).length
+      return `- ${phase}: ${kept}/3`
+    }).join('\n')}`,
+  )
+
+  const taskLine = (task: (typeof tasks)[number]) => `- ${task.title}${task.dueDate ? ` (due ${task.dueDate})` : ' (no date)'}`
+  lines.push(`OVERDUE TASKS: ${overdue.length ? `\n${overdue.slice(0, 10).map(taskLine).join('\n')}` : 'none'}`)
+  lines.push(`DUE TODAY: ${dueToday.length ? `\n${dueToday.slice(0, 10).map(taskLine).join('\n')}` : 'none'}`)
+  lines.push(`DUE IN THE NEXT THREE DAYS: ${next3.length ? `\n${next3.slice(0, 10).map(taskLine).join('\n')}` : 'none'}`)
+  lines.push(`FINISHED IN THE LAST SEVEN DAYS: ${doneWeek.length} tasks.`)
+
+  lines.push(
+    habits.length
+      ? `HABITS (kept days of the last seven):\n${habits
+          .slice(0, 10)
+          .map((habit) => {
+            const kept = habit.last7.filter((entry) => entry.done).length
+            const yesterday = habit.last7[5]?.done
+            const twoDaysAgo = habit.last7[4]?.done
+            return `- ${habit.title}: ${kept}/7, ${habit.streak}-day streak${!yesterday && !twoDaysAgo ? ', missed the last two days' : ''}`
+          })
+          .join('\n')}`
+      : 'HABITS: none tracked.',
+  )
+
+  const active = goals.filter((goal) => goal.status !== 'achieved')
+  lines.push(
+    active.length
+      ? `ACTIVE GOALS:\n${active
+          .slice(0, 10)
+          .map((goal) => {
+            const next = goal.steps.filter((step) => !step.done).slice(0, 2).map((step) => step.title)
+            const nextText = next.length ? ` | next levels: ${next.join('; ')}` : ''
+            return `- ${goal.title} | ${goal.status} | ${goal.progress}%${nextText}`
+          })
+          .join('\n')}`
+      : 'ACTIVE GOALS: none.',
+  )
+
+  const notes = (girlNotes.results as Row[]).map((row) => `- [${String(row.part ?? '')}] ${String(row.body ?? '')}`)
+  if (notes.length) lines.push(`THE GIRL SHE WANTS TO BECOME, IN HER OWN LINES:\n${notes.join('\n')}`)
+
+  try {
+    const draft = await writeBriefing(c.env, { context: lines.join('\n\n') })
+    const briefing: Briefing = { ...draft, forDay: today, generatedAt: now() }
+    await db
+      .prepare(
+        `INSERT INTO assistant_briefing (owner_sub, body, for_day, generated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(owner_sub) DO UPDATE SET body = excluded.body, for_day = excluded.for_day, generated_at = excluded.generated_at`,
+      )
+      .bind(owner, JSON.stringify(briefing), briefing.forDay, briefing.generatedAt)
+      .run()
+    return privateJson(c, { briefing })
+  } catch (error) {
+    if (error instanceof AiError) return c.json({ error: error.code, message: error.message }, error.status as 400)
+    throw error
+  }
+})
