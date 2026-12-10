@@ -80,10 +80,10 @@ function growthOf(stats: OverviewStats) {
   return stats.tasksDoneAll + stats.habitTicks + stats.levelsDone * 2 + stats.milestonesDone * 3 + stats.goalsAchieved * 8
 }
 
-function progressLine(points: number, grown: number) {
+function progressLine(points: number) {
   if (points === 0) return 'Tick one task or habit and the first leaves appear.'
-  if (grown >= 1) return 'Full canopy. Every tick from here keeps it alive.'
-  return `${Math.round(grown * 100)}% grown · ${FULL - points} more to a full tree`
+  if (points >= FULL) return 'Full canopy. Every tick from here keeps it alive.'
+  return `${Math.round((points / FULL) * 100)}% grown · ${FULL - points} more to a full tree`
 }
 
 export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading: boolean }) {
@@ -92,7 +92,9 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
   }
 
   const points = growthOf(stats)
-  const grown = Math.min(1, points / FULL)
+  // Even with nothing finished the tree stands as a small sapling, so the card
+  // never looks broken; the rest of the canopy unlocks with the work.
+  const grown = 0.14 + Math.min(1, points / FULL) * 0.86
   const visible = BRANCHES.filter((branch) => branch.depth === 0 || branch.unlock <= grown)
   const leafy = visible.filter((branch) => branch.depth >= 3)
   const blossoms = Math.min(stats.goalsAchieved, 7)
@@ -172,7 +174,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
         </svg>
       </div>
 
-      <p className="mt-1 text-center text-[12px] text-muted">{progressLine(points, grown)}</p>
+      <p className="mt-1 text-center text-[12px] text-muted">{progressLine(points)}</p>
     </Card>
   )
 }
