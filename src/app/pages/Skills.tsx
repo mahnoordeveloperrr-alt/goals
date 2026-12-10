@@ -1,7 +1,7 @@
-import { Award, ExternalLink, Heart, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
+import { Award, ExternalLink, Heart, ImagePlus, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Achievement, AchievementBoard, FollowerAccount, GirlBoard, GirlPart, Skill, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, FollowerAccount, GirlBoard, GirlPart, MoodPin, Skill, SkillRecord } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat, Textarea } from '../components/ui'
 import {
@@ -11,6 +11,8 @@ import {
   useAddSkill,
   useDeleteGirlNote,
   useDeleteSkill,
+  useAddMoodPin,
+  useDeleteMoodPin,
   useGirl,
   useReadGirl,
   useRefreshSkills,
@@ -447,6 +449,72 @@ function GirlCard({ board, adding, reading, error, onAdd, onDelete, onRead }: {
   )
 }
 
+function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
+  pins: MoodPin[]
+  adding: boolean
+  error: string | null
+  onAdd: (input: { url: string; caption: string }) => void
+  onDelete: (id: string) => void
+}) {
+  const [url, setUrl] = useState('')
+  const [caption, setCaption] = useState('')
+
+  const submit = () => {
+    const link = url.trim()
+    if (!link) return
+    onAdd({ url: link, caption: caption.trim() })
+    setUrl('')
+    setCaption('')
+  }
+
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+        <ImagePlus className="size-4 text-accent" /> Mood board
+      </h2>
+      <p className="mt-1 text-[11.5px] text-faint">Pictures of the girl you are becoming. Paste a link to a photo and it stays here.</p>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1.4fr_1fr_auto] sm:items-end">
+        <Field label="Picture link">
+          <Input value={url} onChange={(e) => setUrl(e.target.value)} maxLength={600} placeholder="https://…/photo.jpg" />
+        </Field>
+        <Field label="Caption (optional)">
+          <Input value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={120} placeholder="how she sits, how she works" />
+        </Field>
+        <Button onClick={submit} disabled={!url.trim()} loading={adding}>
+          <Plus /> Pin
+        </Button>
+      </div>
+
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+
+      {pins.length ? (
+        <div className="mt-3 columns-2 gap-2 sm:columns-3">
+          {pins.map((pin) => (
+            <figure key={pin.id} className="group relative mb-2 break-inside-avoid overflow-hidden rounded-tile border border-line bg-surface-2">
+              <img src={pin.url} alt={pin.caption || 'Mood board picture'} loading="lazy" className="block w-full object-cover" />
+              <button
+                type="button"
+                aria-label="Remove picture"
+                title="Remove"
+                onClick={() => onDelete(pin.id)}
+                className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-bg/85 text-muted opacity-0 transition-opacity hover:text-danger focus:opacity-100 group-hover:opacity-100"
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+              {pin.caption && <figcaption className="px-2 py-1.5 text-[11.5px] leading-snug text-muted">{pin.caption}</figcaption>}
+            </figure>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-3 rounded-tile border border-dashed border-line-strong px-3 py-6 text-center text-[12.5px] text-faint">
+          No pictures yet. Paste a link and the board starts here.
+        </p>
+      )}
+    </Card>
+  )
+}
+
 function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers, adding, onAdd }: {
   record: SkillRecord | null
   skills: Skill[]
@@ -551,6 +619,16 @@ export function SkillsPage() {
   const addNote = useAddGirlNote()
   const removeNote = useDeleteGirlNote()
   const readNotes = useReadGirl()
+  const addPin = useAddMoodPin()
+  const removePin = useDeleteMoodPin()
+  const moodFailure =
+    addPin.error || removePin.error
+      ? addPin.error instanceof ApiError
+        ? addPin.error.message
+        : removePin.error instanceof ApiError
+          ? removePin.error.message
+          : 'Could not save that picture.'
+      : null
   const girlFailure =
     addNote.error || removeNote.error || readNotes.error
       ? readNotes.error instanceof ApiError
@@ -650,6 +728,15 @@ export function SkillsPage() {
               onRead={() => readNotes.mutate()}
             />
           </div>
+          <div className="mt-4">
+            <MoodBoardCard
+              pins={girl.data?.mood ?? []}
+              adding={addPin.isPending}
+              error={moodFailure}
+              onAdd={(input) => addPin.mutate(input)}
+              onDelete={(pinId) => removePin.mutate(pinId)}
+            />
+          </div>
         </PageBody>
       </>
     )
@@ -708,6 +795,16 @@ export function SkillsPage() {
             onAdd={(input) => addNote.mutate(input)}
             onDelete={(noteId) => removeNote.mutate(noteId)}
             onRead={() => readNotes.mutate()}
+          />
+        </div>
+
+        <div className="mt-4">
+          <MoodBoardCard
+            pins={girl.data?.mood ?? []}
+            adding={addPin.isPending}
+            error={moodFailure}
+            onAdd={(input) => addPin.mutate(input)}
+            onDelete={(pinId) => removePin.mutate(pinId)}
           />
         </div>
 

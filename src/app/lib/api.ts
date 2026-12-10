@@ -187,6 +187,22 @@ export function useDeleteGirlNote() {
   })
 }
 
+export function useAddMoodPin() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { url: string; caption: string }) => api<GirlBoard>('/girl/mood', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['girl'], data),
+  })
+}
+
+export function useDeleteMoodPin() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<GirlBoard>(`/girl/mood/${id}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['girl'], data),
+  })
+}
+
 export function useReadGirl() {
   const client = useQueryClient()
   return useMutation({

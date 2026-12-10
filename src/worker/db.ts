@@ -200,6 +200,15 @@ const SCHEMA = [
     body TEXT NOT NULL,
     generated_at INTEGER NOT NULL
   )`,
+  // Her mood board: pictures she pinned by link, with a short caption.
+  `CREATE TABLE IF NOT EXISTS mood_pins (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    url TEXT NOT NULL,
+    caption TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS mood_pins_owner ON mood_pins(owner_sub, created_at)`,
 ]
 
 /**

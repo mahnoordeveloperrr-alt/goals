@@ -422,9 +422,18 @@ export interface GirlReading {
   generatedAt: number
 }
 
+/** One picture on her mood board: a link and a short caption. */
+export interface MoodPin {
+  id: string
+  url: string
+  caption: string
+  createdAt: number
+}
+
 export interface GirlBoard {
   notes: GirlNote[]
   reading: GirlReading | null
+  mood: MoodPin[]
 }
 
 /** One piece of work actually finished, with the date it was finished. */
