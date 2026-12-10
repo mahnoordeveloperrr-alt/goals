@@ -61,7 +61,7 @@ function buildTree(): Branch[] {
     for (let i = 0; i < kids; i += 1) {
       const spread = (i - (kids - 1) / 2) * (0.5 + rng() * 0.22) + (rng() - 0.5) * 0.14
       const dir = Math.max(-Math.PI + 0.25, Math.min(-0.25, angle + spread))
-      grow(x2, y2, dir, len * (0.7 + rng() * 0.08), width * 0.6, depth + 1)
+      grow(x2, y2, dir, len * (0.7 + rng() * 0.08), width * 0.66, depth + 1)
     }
   }
   grow(BASE_X, BASE_Y, -Math.PI / 2, 64, 12, 0)
@@ -69,7 +69,9 @@ function buildTree(): Branch[] {
 }
 
 const BRANCHES = buildTree()
-const LEAF_SPOTS = BRANCHES.filter((branch) => branch.depth >= 3)
+// Leaves sit on the outer ends of every bough, not only the top, so a young
+// tree spreads out instead of gathering into one ball.
+const LEAF_SPOTS = BRANCHES.filter((branch) => branch.depth >= 2)
 
 function growthOf(stats: OverviewStats) {
   return stats.tasksDoneAll + stats.habitTicks + stats.levelsDone * 2 + stats.milestonesDone * 3 + stats.goalsAchieved * 8
@@ -90,7 +92,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
   const raw = Math.min(1, points / FULL)
   // A young tree is short with a handful of leaves; the rest opens with the work.
   const height = 0.52 + raw * 0.48
-  const leafCount = Math.max(10, Math.round(LEAF_SPOTS.length * (0.3 + raw * 0.7)))
+  const leafCount = Math.max(6, Math.round(LEAF_SPOTS.length * (0.22 + raw * 0.78)))
   const leaves = LEAF_SPOTS.slice(0, leafCount)
   const blossoms = Math.min(stats.goalsAchieved, 7)
 
@@ -147,7 +149,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
                   key={`leaf-${branch.d}`}
                   cx={branch.x + (index % 2 === 0 ? -4 : 4)}
                   cy={branch.y - 2}
-                  r={index % 3 === 0 ? 4.8 : 5.8}
+                  r={index % 3 === 0 ? 3.6 : 4.4}
                   fill={LEAF_COLOURS[index % LEAF_COLOURS.length]}
                   initial={{ opacity: 0, scale: 0 }}
                   animate={{ opacity: 1, scale: 1 }}
