@@ -449,6 +449,38 @@ function GirlCard({ board, adding, reading, error, onAdd, onDelete, onRead }: {
   )
 }
 
+function MoodPinTile({ pin, onDelete }: { pin: MoodPin; onDelete: () => void }) {
+  const [broken, setBroken] = useState(false)
+
+  return (
+    <figure className="group relative mb-2 break-inside-avoid overflow-hidden rounded-tile border border-line bg-surface-2">
+      {broken ? (
+        <div className="grid h-28 place-items-center px-3 text-center text-[11.5px] leading-snug text-faint">
+          This picture could not load. Check the link.
+        </div>
+      ) : (
+        <img
+          src={pin.url}
+          alt={pin.caption || 'Mood board picture'}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="block max-h-[320px] w-full object-cover"
+        />
+      )}
+      <button
+        type="button"
+        aria-label="Remove picture"
+        title="Remove"
+        onClick={onDelete}
+        className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-bg/85 text-muted opacity-0 transition-opacity hover:text-danger focus:opacity-100 group-hover:opacity-100"
+      >
+        <Trash2 className="size-3.5" />
+      </button>
+      {pin.caption && <figcaption className="px-2 py-1.5 text-[11.5px] leading-snug text-muted">{pin.caption}</figcaption>}
+    </figure>
+  )
+}
+
 function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
   pins: MoodPin[]
   adding: boolean
@@ -491,19 +523,7 @@ function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
       {pins.length ? (
         <div className="mt-3 columns-2 gap-2 sm:columns-3">
           {pins.map((pin) => (
-            <figure key={pin.id} className="group relative mb-2 break-inside-avoid overflow-hidden rounded-tile border border-line bg-surface-2">
-              <img src={pin.url} alt={pin.caption || 'Mood board picture'} loading="lazy" className="block w-full object-cover" />
-              <button
-                type="button"
-                aria-label="Remove picture"
-                title="Remove"
-                onClick={() => onDelete(pin.id)}
-                className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-bg/85 text-muted opacity-0 transition-opacity hover:text-danger focus:opacity-100 group-hover:opacity-100"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-              {pin.caption && <figcaption className="px-2 py-1.5 text-[11.5px] leading-snug text-muted">{pin.caption}</figcaption>}
-            </figure>
+            <MoodPinTile key={pin.id} pin={pin} onDelete={() => onDelete(pin.id)} />
           ))}
         </div>
       ) : (
