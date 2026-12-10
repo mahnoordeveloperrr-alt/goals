@@ -8,6 +8,8 @@ import type {
   GirlReading,
   Goal,
   GoalDetail,
+  PhaseBoard,
+  PhaseKey,
   GoalStep,
   Milestone,
   Habit,
@@ -166,6 +168,21 @@ export function useSaveFollowers() {
     mutationFn: (followers: { platform: string; handle: string; count: number; link: string }[]) =>
       api<{ record: SkillRecord; skills: Skill[] }>('/skills/followers', { method: 'PUT', json: { followers } }),
     onSuccess: (data) => client.setQueryData<SkillBoard>(['skills'], data),
+  })
+}
+
+export const usePhases = () => useQuery({ queryKey: ['phases'], queryFn: () => api<PhaseBoard>('/phases') })
+
+export function useSavePhase() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ phase, day, done, note }: { phase: PhaseKey; day?: string; done?: boolean; note?: string }) =>
+      api<PhaseBoard>(`/phases/${phase}`, { method: 'PUT', json: { day, done, note } }),
+    onSuccess: (data) => {
+      client.setQueryData(['phases'], data)
+      // A kept phase is a finished thing, so the tree grows with it too.
+      void client.invalidateQueries({ queryKey: ['overview'] })
+    },
   })
 }
 

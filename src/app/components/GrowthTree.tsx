@@ -74,7 +74,7 @@ const BRANCHES = buildTree()
 const LEAF_SPOTS = BRANCHES.filter((branch) => branch.depth >= 2)
 
 function growthOf(stats: OverviewStats) {
-  return stats.tasksDoneAll + stats.habitTicks + stats.levelsDone * 2 + stats.milestonesDone * 3 + stats.goalsAchieved * 8
+  return stats.tasksDoneAll + stats.habitTicks + stats.phaseTicks + stats.levelsDone * 2 + stats.milestonesDone * 3 + stats.goalsAchieved * 8
 }
 
 function progressLine(points: number) {
@@ -108,6 +108,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
         <span className="flex flex-wrap gap-1.5">
           <Badge>{stats.tasksDoneAll} tasks</Badge>
           <Badge>{stats.habitTicks} habit ticks</Badge>
+          <Badge>{stats.phaseTicks} phases</Badge>
           <Badge>{stats.goalsAchieved} goals</Badge>
         </span>
       </div>

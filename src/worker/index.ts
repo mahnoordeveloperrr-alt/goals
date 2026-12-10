@@ -15,6 +15,7 @@ import { girl } from './routes/girl'
 import { goals } from './routes/goals'
 import { habits } from './routes/habits'
 import { memory } from './routes/memory'
+import { phases } from './routes/phases'
 import { insights } from './routes/plan'
 import { proposals } from './routes/proposals'
 import { tasks } from './routes/tasks'
@@ -38,6 +39,7 @@ api.route('/memory', memory)
 api.route('/self-analysis', selfAnalysis)
 api.route('/skills', skills)
 api.route('/girl', girl)
+api.route('/phases', phases)
 api.route('/threads', threads)
 api.route('/chat', chat)
 api.route('/checkins', checkins)

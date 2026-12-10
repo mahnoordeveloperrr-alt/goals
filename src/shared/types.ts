@@ -273,6 +273,7 @@ export interface OverviewStats {
   /** All-time counts the growth tree reads: every finished task, habit tick and goal. */
   tasksDoneAll: number
   habitTicks: number
+  phaseTicks: number
   levelsDone: number
   milestonesDone: number
   goalsAchieved: number
@@ -420,6 +421,27 @@ export interface GirlReading {
   left: GirlLeft[]
   basis: { notes: number; parts: Record<GirlPart, number> }
   generatedAt: number
+}
+
+/** The six parts of her day, in her own order. */
+export type PhaseKey = 'deen' | 'career' | 'personality' | 'skills' | 'health' | 'grooming'
+
+/** One phase on one day: whether it was kept, the note she wrote and its streak. */
+export interface PhaseItem {
+  key: PhaseKey
+  done: boolean
+  note: string
+  /** Consecutive days this phase was kept, ending today or yesterday. */
+  streak: number
+  /** The last seven days, oldest first, today last. */
+  last7: boolean[]
+}
+
+export interface PhaseBoard {
+  today: string
+  items: PhaseItem[]
+  doneToday: number
+  total: number
 }
 
 /** One picture on her mood board: a link and a short caption. */

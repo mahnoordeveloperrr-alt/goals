@@ -200,6 +200,17 @@ const SCHEMA = [
     body TEXT NOT NULL,
     generated_at INTEGER NOT NULL
   )`,
+  // The six phases of her day: one row per phase per day, ticked by her.
+  `CREATE TABLE IF NOT EXISTS phase_logs (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    done_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS phase_logs_day ON phase_logs(owner_sub, day, phase)`,
   // Her mood board: pictures she pinned by link, with a short caption.
   `CREATE TABLE IF NOT EXISTS mood_pins (
     id TEXT PRIMARY KEY,

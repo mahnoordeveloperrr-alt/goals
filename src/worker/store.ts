@@ -504,11 +504,12 @@ export async function overview(db: D1Database, owner: string): Promise<Overview>
         `SELECT
            (SELECT COUNT(*) FROM tasks WHERE owner_sub = ? AND status = 'done') AS tasks_done,
            (SELECT COUNT(*) FROM habit_logs WHERE owner_sub = ?) AS habit_ticks,
+           (SELECT COUNT(*) FROM phase_logs WHERE owner_sub = ? AND done_at > 0) AS phase_ticks,
            (SELECT COUNT(*) FROM goal_steps WHERE owner_sub = ? AND done = 1) AS levels_done,
            (SELECT COUNT(*) FROM milestones WHERE owner_sub = ? AND status = 'done') AS milestones_done,
            (SELECT COUNT(*) FROM goals WHERE owner_sub = ? AND status = 'achieved') AS goals_achieved`,
       )
-      .bind(owner, owner, owner, owner, owner)
+      .bind(owner, owner, owner, owner, owner, owner)
       .first<Row>(),
   ])
   const open = allTasks.filter((t) => t.status !== 'done')
@@ -554,6 +555,7 @@ export async function overview(db: D1Database, owner: string): Promise<Overview>
       pendingProposals: Number(pending?.n ?? 0),
       tasksDoneAll: Number(totals?.tasks_done ?? 0),
       habitTicks: Number(totals?.habit_ticks ?? 0),
+      phaseTicks: Number(totals?.phase_ticks ?? 0),
       levelsDone: Number(totals?.levels_done ?? 0),
       milestonesDone: Number(totals?.milestones_done ?? 0),
       goalsAchieved: Number(totals?.goals_achieved ?? 0),

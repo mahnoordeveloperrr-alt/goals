@@ -5,8 +5,9 @@ import { addDays, dueLabel, todayKey } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { GrowthTree } from '../components/GrowthTree'
+import { PhasesCard } from '../components/Phases'
 import { Badge, Button, EmptyState, useToast } from '../components/ui'
-import { useHabits, useOverview, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
+import { useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
 
@@ -16,7 +17,10 @@ export function TodayPage() {
   const updateTask = useUpdateTask()
   const toggleHabit = useToggleHabit()
   const overview = useOverview()
+  const phases = usePhases()
+  const savePhase = useSavePhase()
   const toast = useToast()
+  const phaseError = savePhase.error instanceof Error ? savePhase.error.message : savePhase.error ? 'Could not save that phase.' : null
 
   const [selected, setSelected] = useState(todayKey())
   const today = todayKey()
@@ -60,6 +64,15 @@ export function TodayPage() {
       <PageBody>
         <div className="mb-4">
           <GrowthTree stats={overview.data?.stats} loading={overview.isLoading} />
+        </div>
+        <div className="mb-4">
+          <PhasesCard
+            board={phases.data}
+            loading={phases.isLoading}
+            saving={savePhase.isPending}
+            error={phaseError}
+            onSave={(phase, patch) => savePhase.mutate({ phase, day: phases.data?.today, ...patch })}
+          />
         </div>
         <div className="mb-4 flex items-baseline justify-between gap-2">
           <p className="text-[13.5px] font-semibold">
