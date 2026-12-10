@@ -186,6 +186,20 @@ const SCHEMA = [
     body TEXT NOT NULL,
     generated_at INTEGER NOT NULL
   )`,
+  // The girl she wants to become: her own lines, then a reading of them.
+  `CREATE TABLE IF NOT EXISTS girl_notes (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    part TEXT NOT NULL DEFAULT 'want',
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS girl_notes_owner ON girl_notes(owner_sub, created_at)`,
+  `CREATE TABLE IF NOT EXISTS girl_reading (
+    owner_sub TEXT PRIMARY KEY,
+    body TEXT NOT NULL,
+    generated_at INTEGER NOT NULL
+  )`,
 ]
 
 /**

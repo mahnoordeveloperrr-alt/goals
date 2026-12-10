@@ -3,6 +3,9 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import type {
   AchievementBoard,
   CheckinStatus,
+  GirlBoard,
+  GirlPart,
+  GirlReading,
   Goal,
   GoalDetail,
   GoalStep,
@@ -163,6 +166,32 @@ export function useSaveFollowers() {
     mutationFn: (followers: { platform: string; handle: string; count: number; link: string }[]) =>
       api<{ record: SkillRecord; skills: Skill[] }>('/skills/followers', { method: 'PUT', json: { followers } }),
     onSuccess: (data) => client.setQueryData<SkillBoard>(['skills'], data),
+  })
+}
+
+export const useGirl = () => useQuery({ queryKey: ['girl'], queryFn: () => api<GirlBoard>('/girl') })
+
+export function useAddGirlNote() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { part: GirlPart; text: string }) => api<GirlBoard>('/girl', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['girl'], data),
+  })
+}
+
+export function useDeleteGirlNote() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<GirlBoard>(`/girl/${id}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['girl'], data),
+  })
+}
+
+export function useReadGirl() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ reading: GirlReading }>('/girl/read', { method: 'POST' }),
+    onSuccess: ({ reading }) => client.setQueryData<GirlBoard>(['girl'], (data) => (data ? { ...data, reading } : data)),
   })
 }
 

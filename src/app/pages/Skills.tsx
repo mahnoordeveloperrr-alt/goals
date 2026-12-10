@@ -1,10 +1,22 @@
-import { Award, ExternalLink, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
+import { Award, ExternalLink, Heart, Plus, RefreshCw, Sparkles, Trash2, Trophy, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import type { Achievement, AchievementBoard, FollowerAccount, Skill, SkillRecord } from '../../shared/types'
+import type { Achievement, AchievementBoard, FollowerAccount, GirlBoard, GirlPart, Skill, SkillRecord } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat } from '../components/ui'
-import { ApiError, useAchievements, useAddSkill, useDeleteSkill, useRefreshSkills, useSaveFollowers, useSkills } from '../lib/api'
+import { Badge, Button, Card, EmptyState, Field, Input, Select, Stat, Textarea } from '../components/ui'
+import {
+  ApiError,
+  useAchievements,
+  useAddGirlNote,
+  useAddSkill,
+  useDeleteGirlNote,
+  useDeleteSkill,
+  useGirl,
+  useReadGirl,
+  useRefreshSkills,
+  useSaveFollowers,
+  useSkills,
+} from '../lib/api'
 
 const LEVEL_LABEL: Record<string, string> = { practising: 'Practising', solid: 'Solid', expert: 'Expert' }
 /** Levels that count as a skill she has; anything still being learned is left out until a goal finishes. */
@@ -19,6 +31,14 @@ const KIND_LABEL: Record<Achievement['kind'], string> = { goal: 'Goal finished',
 const ACHIEVEMENT_LIMIT = 40
 /** A skill first seen in the last week is shown as new. */
 const NEW_FOR = 7 * 86_400_000
+
+/** The four parts she writes herself about the girl she wants to become. */
+const GIRL_PARTS: { part: GirlPart; label: string; hint: string }[] = [
+  { part: 'want', label: 'The girl I want to be', hint: 'Write her as she is: calm, fit, fluent, whatever she is for you.' },
+  { part: 'missing', label: 'What I do not have yet', hint: 'What she has that you do not have right now.' },
+  { part: 'mistake', label: 'Mistakes I keep making', hint: 'What you do that takes you away from her.' },
+  { part: 'problem', label: 'What is hard right now', hint: 'What is really in the way this week.' },
+]
 
 function SkillCard({ skill, onDelete }: { skill: Skill; onDelete: () => void }) {
   const isNew = Date.now() - skill.firstSeenAt < NEW_FOR
@@ -303,6 +323,130 @@ function FollowersCard({ followers, saving, onSave }: { followers: FollowerAccou
   )
 }
 
+function GirlCard({ board, adding, reading, error, onAdd, onDelete, onRead }: {
+  board: GirlBoard | undefined
+  adding: boolean
+  reading: boolean
+  error: string | null
+  onAdd: (input: { part: GirlPart; text: string }) => void
+  onDelete: (id: string) => void
+  onRead: () => void
+}) {
+  const [part, setPart] = useState<GirlPart>('want')
+  const [text, setText] = useState('')
+  const notes = board?.notes ?? []
+  const result = board?.reading ?? null
+  const current = GIRL_PARTS.find((entry) => entry.part === part)
+
+  const submit = () => {
+    const body = text.trim()
+    if (!body) return
+    onAdd({ part, text: body })
+    setText('')
+  }
+
+  return (
+    <Card className="p-4">
+      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+        <Heart className="size-4 text-accent" /> That girl
+      </h2>
+      <p className="mt-1 text-[11.5px] text-faint">
+        You write every line yourself. The reading only uses your words — it adds nothing and invents no traits.
+      </p>
+
+      <div className="mt-3 grid gap-2 sm:grid-cols-[220px_1fr_auto] sm:items-end">
+        <Field label="This line is about">
+          <Select value={part} onChange={(e) => setPart(e.target.value as GirlPart)}>
+            {GIRL_PARTS.map((entry) => (
+              <option key={entry.part} value={entry.part}>
+                {entry.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Your line">
+          <Textarea value={text} onChange={(e) => setText(e.target.value)} maxLength={400} rows={2} placeholder={current?.hint} />
+        </Field>
+        <Button onClick={submit} disabled={!text.trim()} loading={adding}>
+          <Plus /> Add
+        </Button>
+      </div>
+
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        {GIRL_PARTS.map((group) => {
+          const items = notes.filter((note) => note.part === group.part)
+          return (
+            <div key={group.part} className="rounded-tile border border-line px-3 py-3">
+              <p className="flex items-baseline justify-between gap-2 text-[12px] font-semibold">
+                {group.label}
+                {items.length > 0 && <span className="text-[11px] font-normal text-faint">{items.length}</span>}
+              </p>
+              {items.length ? (
+                <ul className="mt-2 space-y-1.5">
+                  {items.map((note) => (
+                    <li key={note.id} className="flex items-start gap-2">
+                      <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-muted">{note.text}</span>
+                      <button
+                        type="button"
+                        aria-label="Remove line"
+                        title="Remove"
+                        onClick={() => onDelete(note.id)}
+                        className="shrink-0 text-faint transition-colors hover:text-danger"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1.5 text-[12px] text-faint">{group.hint}</p>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Button variant="primary" loading={reading} disabled={!notes.length} onClick={onRead}>
+          <Sparkles /> {reading ? 'Reading your lines…' : 'Read my lines'}
+        </Button>
+        {result && (
+          <span className="text-[11.5px] text-faint">
+            Read on {new Date(result.generatedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
+          </span>
+        )}
+      </div>
+
+      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+
+      {!notes.length && <p className="mt-2 text-[12px] text-faint">Write the first line above. The reading stays empty until you do.</p>}
+
+      {result && (
+        <div className="mt-4 space-y-3 rounded-tile bg-surface-2/60 px-3 py-3">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-faint">Where you are now</p>
+            <p className="mt-1 text-[13px] leading-relaxed">{result.now}</p>
+          </div>
+          {result.left.length > 0 && (
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-faint">Still left to become her</p>
+              <ol className="mt-2 space-y-2.5">
+                {result.left.map((item, index) => (
+                  <li key={`${item.title}-${index}`} className="border-t border-line pt-2.5 first:border-0 first:pt-0">
+                    <p className="text-[13px] font-semibold leading-snug">{item.title}</p>
+                    {item.detail && <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{item.detail}</p>}
+                    {item.from && <p className="mt-1 text-[11.5px] text-faint">from your line: “{item.from}”</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  )
+}
+
 function RecordBody({ record, skills, onDelete, savingFollowers, onSaveFollowers, adding, onAdd }: {
   record: SkillRecord | null
   skills: Skill[]
@@ -403,6 +547,20 @@ export function SkillsPage() {
   const remove = useDeleteSkill()
   const saveFollowers = useSaveFollowers()
   const achievements = useAchievements()
+  const girl = useGirl()
+  const addNote = useAddGirlNote()
+  const removeNote = useDeleteGirlNote()
+  const readNotes = useReadGirl()
+  const girlFailure =
+    addNote.error || removeNote.error || readNotes.error
+      ? readNotes.error instanceof ApiError
+        ? readNotes.error.message
+        : addNote.error instanceof ApiError
+          ? addNote.error.message
+          : removeNote.error instanceof ApiError
+            ? removeNote.error.message
+            : 'Could not save that.'
+      : null
   const record = data?.record ?? null
   // Only skills she actually has are shown; anything still being learned appears
   // once its goal is finished and the analysis can credit it.
@@ -481,6 +639,17 @@ export function SkillsPage() {
           <div className="mt-4">
             <AchievementsCard board={achievements.data} loading={achievements.isLoading} />
           </div>
+          <div className="mt-4">
+            <GirlCard
+              board={girl.data}
+              adding={addNote.isPending}
+              reading={readNotes.isPending}
+              error={girlFailure}
+              onAdd={(input) => addNote.mutate(input)}
+              onDelete={(noteId) => removeNote.mutate(noteId)}
+              onRead={() => readNotes.mutate()}
+            />
+          </div>
         </PageBody>
       </>
     )
@@ -527,6 +696,18 @@ export function SkillsPage() {
             onSaveFollowers={(rows) => saveFollowers.mutate(rows)}
             adding={add.isPending}
             onAdd={(input) => add.mutate(input)}
+          />
+        </div>
+
+        <div className="mt-4">
+          <GirlCard
+            board={girl.data}
+            adding={addNote.isPending}
+            reading={readNotes.isPending}
+            error={girlFailure}
+            onAdd={(input) => addNote.mutate(input)}
+            onDelete={(noteId) => removeNote.mutate(noteId)}
+            onRead={() => readNotes.mutate()}
           />
         </div>
 

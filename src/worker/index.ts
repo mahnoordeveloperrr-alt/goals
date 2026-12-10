@@ -11,6 +11,7 @@ import { chat } from './routes/chat'
 import { checkins } from './routes/checkins'
 import { push } from './routes/push'
 import { digest } from './routes/digest'
+import { girl } from './routes/girl'
 import { goals } from './routes/goals'
 import { habits } from './routes/habits'
 import { memory } from './routes/memory'
@@ -36,6 +37,7 @@ api.route('/habits', habits)
 api.route('/memory', memory)
 api.route('/self-analysis', selfAnalysis)
 api.route('/skills', skills)
+api.route('/girl', girl)
 api.route('/threads', threads)
 api.route('/chat', chat)
 api.route('/checkins', checkins)

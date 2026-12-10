@@ -389,6 +389,38 @@ export interface SkillBoard {
   skills: Skill[]
 }
 
+/** The four things she writes herself about the girl she wants to become. */
+export type GirlPart = 'want' | 'missing' | 'mistake' | 'problem'
+
+/** One line she wrote, sorted under one part. The AI never writes these. */
+export interface GirlNote {
+  id: string
+  part: GirlPart
+  text: string
+  createdAt: number
+}
+
+/** One thing still not in place, tied to the line of hers it comes from. */
+export interface GirlLeft {
+  title: string
+  detail: string
+  /** Her own words this comes from, quoted back. */
+  from: string
+}
+
+/** A reading of her own lines: where she is now, and what is still left. */
+export interface GirlReading {
+  now: string
+  left: GirlLeft[]
+  basis: { notes: number; parts: Record<GirlPart, number> }
+  generatedAt: number
+}
+
+export interface GirlBoard {
+  notes: GirlNote[]
+  reading: GirlReading | null
+}
+
 /** One piece of work actually finished, with the date it was finished. */
 export interface Achievement {
   id: string
