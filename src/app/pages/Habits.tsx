@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Flame, Pencil, Plus, Repeat, Sparkles, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, Flame, Pencil, Plus, Repeat, Search, Sparkles, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
@@ -21,7 +21,11 @@ import { cx } from '../lib/cx'
 export function Habits() {
   const { data, isLoading } = useHabits()
   const [creating, setCreating] = useState(false)
+  const [query, setQuery] = useState('')
   const items = data?.items ?? []
+  const needle = query.trim().toLowerCase()
+  const searching = needle.length > 0
+  const filtered = searching ? items.filter((habit) => habitMatches(habit, needle)) : items
   const todayDay = weekdayOf(todayKey())
   const dueToday = items.filter((habit) => habit.days.includes(todayDay))
   const doneToday = dueToday.filter((habit) => habit.last7[6]?.done).length
@@ -39,6 +43,33 @@ export function Habits() {
         }
       />
       <PageBody>
+        {items.length > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">
+              <Search className="size-4 shrink-0 text-faint" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search habits…"
+                aria-label="Search habits"
+                className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery('')}
+                  className="grid size-5 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <span className="text-[12px] text-faint">
+              {filtered.length} {searching ? 'found' : 'shown'}
+            </span>
+          </div>
+        )}
         {items.length > 0 && (
           <p className="mb-4 text-[12.5px] text-muted">
             {doneToday} of {dueToday.length} done today · {items.reduce((best, habit) => Math.max(best, habit.streak), 0)}-day best streak
@@ -61,9 +92,15 @@ export function Habits() {
               </Button>
             }
           />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Repeat />}
+            title="No habit matches your search"
+            description="No habit title or roadmap step matches this search. Clear the search to see your habits again."
+          />
         ) : (
           <div className="space-y-3">
-            {items.map((habit) => (
+            {filtered.map((habit) => (
               <HabitCard key={habit.id} habit={habit} />
             ))}
           </div>
@@ -72,6 +109,12 @@ export function Habits() {
       <NewHabitDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )
+}
+
+/** True when the search text is in the habit's title or one of its roadmap steps. */
+function habitMatches(habit: Habit, needle: string): boolean {
+  if (habit.title.toLowerCase().includes(needle)) return true
+  return habit.steps.some((step) => step.title.toLowerCase().includes(needle) || step.detail.toLowerCase().includes(needle))
 }
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
