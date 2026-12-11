@@ -1,7 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Repeat, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { addDays, dueLabel, todayKey } from '../../shared/dates'
+import { addDays, daysLabel, dueLabel, todayKey, weekdayOf } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { AssistantCard } from '../components/Assistant'
@@ -43,7 +43,9 @@ export function TodayPage() {
   const tasks = (timeline?.tasks ?? []).filter((task: Task) => task.dueDate === selected)
   const openTasks = tasks.filter((task) => task.status !== 'done')
   const doneTasks = tasks.filter((task) => task.status === 'done')
-  const habits = habitsData?.items ?? []
+  // Only the habits scheduled on the chosen weekday show up on that day.
+  const isoDay = weekdayOf(selected)
+  const habits = (habitsData?.items ?? []).filter((habit) => habit.days.includes(isoDay))
   const doneHabits = habits.filter((habit) => habit.last7.some((entry) => entry.day === selected && entry.done)).length
 
   const isLoading = tasksLoading || habitsLoading
@@ -187,7 +189,7 @@ export function TodayPage() {
                         <div className="min-w-0 flex-1">
                           <p className={cx('text-[13px] font-medium leading-snug', done && 'text-muted line-through')}>{habit.title}</p>
                           <p className="mt-0.5 text-[11px] text-faint">
-                            {habit.cadence} · target {habit.targetPerWeek}/week · {habit.streak > 0 ? `${habit.streak}-day streak` : 'no streak yet'}
+                            {daysLabel(habit.days)} · target {habit.targetPerWeek}/week · {habit.streak > 0 ? `${habit.streak}-day streak` : 'no streak yet'}
                           </p>
                         </div>
                         {habit.streak > 0 && (

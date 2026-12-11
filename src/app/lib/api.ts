@@ -407,8 +407,20 @@ export function useDeleteTask() {
 export function useCreateHabit() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { title: string; cadence?: string; targetPerWeek?: number; goalId?: string | null }) =>
+    mutationFn: (input: { title: string; cadence?: string; targetPerWeek?: number; days?: number[]; goalId?: string | null }) =>
       api<{ items: Habit[] }>('/habits', { method: 'POST', json: input }),
+    onSuccess: ({ items }) => {
+      client.setQueryData(['habits'], { items })
+      refresh(client, [['overview']])
+    },
+  })
+}
+
+export function useUpdateHabit() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
+      api<{ items: Habit[] }>(`/habits/${id}`, { method: 'PATCH', json: patch }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
       refresh(client, [['overview']])

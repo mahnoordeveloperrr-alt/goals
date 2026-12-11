@@ -111,6 +111,8 @@ export interface Habit {
   title: string
   cadence: string
   targetPerWeek: number
+  /** The weekdays it runs on: ISO days, 1 = Monday … 7 = Sunday. */
+  days: number[]
   createdAt: number
   streak: number
   /** The last seven days, oldest first, ending today. */

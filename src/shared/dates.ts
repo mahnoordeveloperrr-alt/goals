@@ -38,6 +38,18 @@ export function startOfWeek(key: string): string {
 export const monthKey = (key: string): string => key.slice(0, 7)
 export const yearOf = (key: string): string => key.slice(0, 4)
 
+/** ISO weekday of a date key: 1 = Monday … 7 = Sunday. */
+export const weekdayOf = (key: string): number => ((parseDay(key).getUTCDay() + 6) % 7) + 1
+
+/** "Every day", "Mon–Fri" or "Mon, Wed, Fri" for a habit's chosen days. */
+export function daysLabel(days: number[]): string {
+  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  if (sorted.length === 7) return 'Every day'
+  if (sorted.length === 5 && sorted.every((day, index) => day === index + 1)) return 'Mon–Fri'
+  if (sorted.length === 2 && sorted[0] === 6 && sorted[1] === 7) return 'Sat–Sun'
+  return sorted.map((day) => WEEKDAYS[day - 1]).join(', ')
+}
+
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']

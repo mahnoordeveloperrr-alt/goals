@@ -11,6 +11,16 @@ import { intOrNull, text } from '../validate'
 
 export const habits = new Hono<AppContext>()
 
+const ALL_DAYS = [1, 2, 3, 4, 5, 6, 7]
+
+/** Chosen weekdays (ISO 1–7), or null when the input names none. */
+const dayList = (value: unknown): number[] | null => {
+  if (!Array.isArray(value) && typeof value !== 'string') return null
+  const parts = Array.isArray(value) ? value : String(value).split(',')
+  const unique = [...new Set(parts.map((day) => Number(day)).filter((day) => day >= 1 && day <= 7))].sort((a, b) => a - b)
+  return unique.length ? unique : null
+}
+
 const owned = (db: D1Database, owner: string, habitId: string) =>
   db.prepare(`SELECT * FROM habits WHERE owner_sub = ? AND id = ?`).bind(owner, habitId).first<Record<string, unknown>>()
 
@@ -22,18 +32,12 @@ habits.post('/', async (c) => {
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const title = text(input.title, 120)
   if (!title) return c.json({ error: 'title', message: 'Name the habit.' }, 400)
-  const cadence = ['daily', 'weekly'].includes(String(input.cadence)) ? String(input.cadence) : 'daily'
+  // The chosen days decide the cadence: all seven is daily, anything less is weekly.
+  const days = dayList(input.days) ?? ALL_DAYS
+  const cadence = days.length === 7 ? 'daily' : 'weekly'
   await db
-    .prepare(`INSERT INTO habits (id, owner_sub, goal_id, title, cadence, target_per_week, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .bind(
-      id(),
-      owner,
-      text(input.goalId, 64) || null,
-      title,
-      cadence,
-      intOrNull(input.targetPerWeek, 1, 7) ?? (cadence === 'daily' ? 7 : 3),
-      now(),
-    )
+    .prepare(`INSERT INTO habits (id, owner_sub, goal_id, title, cadence, target_per_week, days, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id(), owner, text(input.goalId, 64) || null, title, cadence, intOrNull(input.targetPerWeek, 1, 7) ?? days.length, days.join(','), now())
     .run()
   return privateJson(c, { items: await listHabits(db, owner) }, 201)
 })
@@ -45,13 +49,15 @@ habits.patch('/:id', async (c) => {
   const existing = await db.prepare(`SELECT * FROM habits WHERE owner_sub = ? AND id = ?`).bind(owner, habitId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'not_found', message: 'That habit no longer exists.' }, 404)
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const days = input.days === undefined ? dayList(existing.days) ?? ALL_DAYS : dayList(input.days) ?? dayList(existing.days) ?? ALL_DAYS
   await db
-    .prepare(`UPDATE habits SET title = ?, cadence = ?, target_per_week = ?, goal_id = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE habits SET title = ?, cadence = ?, target_per_week = ?, goal_id = ?, days = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 120) || String(existing.title),
-      ['daily', 'weekly'].includes(String(input.cadence)) ? String(input.cadence) : String(existing.cadence),
+      days.length === 7 ? 'daily' : 'weekly',
       input.targetPerWeek === undefined ? Number(existing.target_per_week) : intOrNull(input.targetPerWeek, 1, 7) ?? Number(existing.target_per_week),
       input.goalId === undefined ? (existing.goal_id as string | null) : text(input.goalId, 64) || null,
+      days.join(','),
       owner,
       habitId,
     )

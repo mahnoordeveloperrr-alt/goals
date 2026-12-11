@@ -1,10 +1,10 @@
 import { Check, ChevronDown, Flame, Pencil, Plus, Repeat, Sparkles, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
-import { todayKey, WEEKDAYS, parseDay } from '../../shared/dates'
+import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
 import type { Habit, HabitStep } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, useToast } from '../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, useToast } from '../components/ui'
 import {
   useAddHabitStep,
   useCreateHabit,
@@ -13,6 +13,7 @@ import {
   useDraftHabitRoadmap,
   useHabits,
   useToggleHabit,
+  useUpdateHabit,
   useUpdateHabitStep,
 } from '../lib/api'
 import { cx } from '../lib/cx'
@@ -21,7 +22,9 @@ export function Habits() {
   const { data, isLoading } = useHabits()
   const [creating, setCreating] = useState(false)
   const items = data?.items ?? []
-  const doneToday = items.filter((habit) => habit.last7[6]?.done).length
+  const todayDay = weekdayOf(todayKey())
+  const dueToday = items.filter((habit) => habit.days.includes(todayDay))
+  const doneToday = dueToday.filter((habit) => habit.last7[6]?.done).length
 
   return (
     <>
@@ -38,7 +41,7 @@ export function Habits() {
       <PageBody>
         {items.length > 0 && (
           <p className="mb-4 text-[12.5px] text-muted">
-            {doneToday} of {items.length} done today · {items.reduce((best, habit) => Math.max(best, habit.streak), 0)}-day best streak
+            {doneToday} of {dueToday.length} done today · {items.reduce((best, habit) => Math.max(best, habit.streak), 0)}-day best streak
           </p>
         )}
         {isLoading ? (
@@ -71,8 +74,39 @@ export function Habits() {
   )
 }
 
+const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+/** Seven chips: click a day to put the habit on it, or take it off. */
+function DayChips({ days, onChange, busy }: { days: number[]; onChange: (days: number[]) => void; busy?: boolean }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {WEEKDAYS.map((label, index) => {
+        const day = index + 1
+        const on = days.includes(day)
+        return (
+          <button
+            key={day}
+            type="button"
+            aria-pressed={on}
+            aria-label={`${DAY_NAMES[index]} ${on ? 'on' : 'off'}`}
+            disabled={busy || (on && days.length === 1)}
+            onClick={() => onChange(on ? days.filter((value) => value !== day) : [...days, day].sort((a, b) => a - b))}
+            className={cx(
+              'h-7 w-9 rounded-tile border text-[11px] font-medium transition-colors disabled:opacity-50',
+              on ? 'border-accent/50 bg-accent-soft text-accent' : 'border-line text-faint hover:border-line-strong',
+            )}
+          >
+            {label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function HabitCard({ habit }: { habit: Habit }) {
   const toggle = useToggleHabit()
+  const update = useUpdateHabit()
   const remove = useDeleteHabit()
   const [confirm, setConfirm] = useState(false)
   const weekly = habit.last7.filter((day) => day.done).length
@@ -103,6 +137,11 @@ function HabitCard({ habit }: { habit: Habit }) {
             <Trash2 />
           </Button>
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">Days</span>
+        <DayChips days={habit.days} busy={update.isPending} onChange={(days) => update.mutate({ id: habit.id, patch: { days } })} />
       </div>
 
       <div className="mt-3 flex items-end justify-between gap-4">
@@ -306,13 +345,18 @@ function NewHabitDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const create = useCreateHabit()
   const toast = useToast()
   const [title, setTitle] = useState('')
-  const [cadence, setCadence] = useState('daily')
   const [target, setTarget] = useState('7')
+  const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7])
+
+  const chooseDays = (next: number[]) => {
+    setDays(next)
+    setTarget(String(next.length))
+  }
 
   const submit = () => {
     if (!title.trim()) return
     create.mutate(
-      { title, cadence, targetPerWeek: Number(target) },
+      { title, targetPerWeek: Number(target), days },
       {
         onSuccess: () => {
           toast('Habit added')
@@ -343,17 +387,25 @@ function NewHabitDialog({ open, onClose }: { open: boolean; onClose: () => void 
         <Field label="What will you do?">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="e.g. 20 minutes of focused reading" autoFocus />
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Cadence">
-            <Select value={cadence} onChange={(e) => setCadence(e.target.value)}>
-              <option value="daily">Daily</option>
-              <option value="weekly">Weekly</option>
-            </Select>
-          </Field>
-          <Field label="Times per week">
-            <Input type="number" min={1} max={7} value={target} onChange={(e) => setTarget(e.target.value)} />
-          </Field>
-        </div>
+        <Field label="Times per week">
+          <Input type="number" min={1} max={7} value={target} onChange={(e) => setTarget(e.target.value)} />
+        </Field>
+        <Field label="Which days?" hint="Tick the days you do this. The day decides the cadence.">
+          <div className="space-y-2">
+            <DayChips days={days} onChange={chooseDays} />
+            <div className="flex flex-wrap gap-3 text-[11.5px]">
+              <button type="button" className="text-accent hover:underline" onClick={() => chooseDays([1, 2, 3, 4, 5, 6, 7])}>
+                Every day
+              </button>
+              <button type="button" className="text-muted hover:text-fg" onClick={() => chooseDays([1, 2, 3, 4, 5])}>
+                Mon–Fri
+              </button>
+              <button type="button" className="text-muted hover:text-fg" onClick={() => chooseDays([6, 7])}>
+                Sat–Sun
+              </button>
+            </div>
+          </div>
+        </Field>
       </div>
     </Dialog>
   )

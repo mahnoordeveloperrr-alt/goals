@@ -244,6 +244,8 @@ const MIGRATIONS = [
   // A finished goal asks for proof, so her own proof line and its date are kept.
   `ALTER TABLE goals ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE goals ADD COLUMN evidence_at INTEGER`,
+  // Which weekdays a habit runs on: ISO days, 1 (Mon) to 7 (Sun).
+  `ALTER TABLE habits ADD COLUMN days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7'`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()

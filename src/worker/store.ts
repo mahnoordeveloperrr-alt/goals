@@ -28,6 +28,16 @@ const num = (value: unknown, fallback = 0): number => (value == null || Number.i
 const nullableStr = (value: unknown): string | null => (typeof value === 'string' && value ? value : null)
 const nullableNum = (value: unknown): number | null => (value == null ? null : Number(value))
 
+/** Weekdays a habit runs on, read from its stored "1,2,3" list. Empty means every day. */
+const daysOf = (value: unknown): number[] => {
+  const list = str(value, '1,2,3,4,5,6,7')
+    .split(',')
+    .map((part) => Number(part.trim()))
+    .filter((day) => day >= 1 && day <= 7)
+  const unique = [...new Set(list)].sort((a, b) => a - b)
+  return unique.length ? unique : [1, 2, 3, 4, 5, 6, 7]
+}
+
 export const PROPOSAL_STATUS = ['pending', 'approved', 'rejected'] as const
 
 function parsePayload(value: unknown): MessagePayload {
@@ -325,6 +335,7 @@ export async function listHabits(db: D1Database, owner: string): Promise<Habit[]
       title: str(row.title),
       cadence: str(row.cadence, 'daily'),
       targetPerWeek: num(row.target_per_week, 7),
+      days: daysOf(row.days),
       createdAt: num(row.created_at),
       streak: done.has(`${habitId}|${today}`) ? streak : Math.max(0, streak),
       last7,
