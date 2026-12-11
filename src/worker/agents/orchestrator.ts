@@ -172,13 +172,16 @@ function parseMilestone(value: unknown): StrategyMilestone | null {
   return { title, detail: s(raw.detail, 500), dueDate: dateOrNull(raw.dueDate), tasks, goalTitle: s(raw.goalTitle, 120) || null }
 }
 
-function parseStrategy(raw: Record<string, unknown>): Strategy {
+type StrategyLimits = { milestones: number; tasks: number }
+const DEFAULT_LIMITS: StrategyLimits = { milestones: 5, tasks: 8 }
+
+function parseStrategy(raw: Record<string, unknown>, limits: StrategyLimits = DEFAULT_LIMITS): Strategy {
   const goalRaw = raw.goal && typeof raw.goal === 'object' ? (raw.goal as Record<string, unknown>) : null
   const goalTitle = s(goalRaw?.title, 120)
   const milestones = Array.isArray(raw.milestones)
-    ? raw.milestones.map(parseMilestone).filter((m): m is StrategyMilestone => Boolean(m)).slice(0, 5)
+    ? raw.milestones.map(parseMilestone).filter((m): m is StrategyMilestone => Boolean(m)).slice(0, limits.milestones)
     : []
-  const tasks = Array.isArray(raw.tasks) ? raw.tasks.map(parseTask).filter((t): t is StrategyTask => Boolean(t)).slice(0, 8) : []
+  const tasks = Array.isArray(raw.tasks) ? raw.tasks.map(parseTask).filter((t): t is StrategyTask => Boolean(t)).slice(0, limits.tasks) : []
   const risks = Array.isArray(raw.risks)
     ? raw.risks
         .map((item) => {
@@ -280,12 +283,19 @@ export async function interpret(
 }
 
 /** Agent 2: turn the brief into dated, measurable work. */
-export async function strategize(env: Env, input: { brief: Brief; planningContext: string; focus?: string[] }): Promise<Strategy> {
+export async function strategize(
+  env: Env,
+  input: { brief: Brief; planningContext: string; focus?: string[]; bulkTasks?: boolean },
+): Promise<Strategy> {
   const focus = input.focus?.filter(Boolean) ?? []
+  const bulk = Boolean(input.bulkTasks && focus.length)
   const user = [
     `TODAY: ${todayKey()}`,
     `WORKSPACE STATE\n${input.planningContext}`,
     focus.length ? `FOCUS GOALS — the goals they asked about, in this order. Use these exact titles in goalTitle, one milestone each, and plan nothing outside this list:\n${focus.map((title, i) => `${i + 1}. ${title}`).join('\n')}` : '',
+    bulk
+      ? `ONE TASK PER GOAL: they asked for a task on every one of these ${focus.length} goals. Return exactly one task per goal in tasks[], each with that goal's exact title in goalTitle, a due date and one short detail sentence. Return no milestones and set goal to null. Skip no goal.`
+      : '',
     `BRIEF FROM THE INTERPRETER\n${briefText(input.brief)}`,
     input.brief.assumptions.length ? `The plan may rest on these assumptions; do not silently contradict them: ${input.brief.assumptions.join('; ')}` : '',
     SCRIPT_RULE,
@@ -293,11 +303,49 @@ export async function strategize(env: Env, input: { brief: Brief; planningContex
   ]
     .filter(Boolean)
     .join('\n\n')
+  // One task per goal needs room for the whole workspace, so this call gets the
+  // larger ceiling instead of the usual strategist budget.
+  const limits: StrategyLimits = bulk ? { milestones: Math.max(5, focus.length), tasks: Math.max(8, focus.length) } : DEFAULT_LIMITS
   return ask(
     env,
-    { system: STRATEGIST_SYSTEM, user, maxTokens: AGENT_TOKENS.strategist, model: modelFor(env, 'strategist'), effort: 'medium' },
-    (raw) => bindFocus(parseStrategy(raw), focus),
+    {
+      system: STRATEGIST_SYSTEM,
+      user,
+      maxTokens: bulk ? AGENT_RETRY_TOKENS : AGENT_TOKENS.strategist,
+      model: modelFor(env, 'strategist'),
+      effort: 'medium',
+    },
+    (raw) => {
+      const strategy = bindFocus(parseStrategy(raw, limits), focus, bulk)
+      return bulk ? flattenTasks(strategy, focus) : strategy
+    },
   )
+}
+
+/**
+ * A model that answered with milestones when asked for one task per goal still
+ * wrote a task per goal. Lift those tasks up so every goal gets one either way.
+ */
+function flattenTasks(strategy: Strategy, focus: string[]): Strategy {
+  if (strategy.tasks.length >= focus.length || !strategy.milestones.length) return strategy
+  const tasks = [...strategy.tasks]
+  const have = new Set(tasks.map((task) => (task.goalTitle ?? '').toLowerCase()))
+  for (const milestone of strategy.milestones) {
+    const title = (milestone.goalTitle ?? '').toLowerCase()
+    if (!title || have.has(title) || !focus.some((goal) => goal.toLowerCase() === title)) continue
+    const first = milestone.tasks[0]
+    tasks.push({
+      title: first?.title ?? milestone.title,
+      detail: first?.detail ?? milestone.detail,
+      dueDate: first?.dueDate ?? milestone.dueDate,
+      startTime: first?.startTime ?? null,
+      estimateMinutes: first?.estimateMinutes ?? null,
+      priority: first?.priority ?? 'medium',
+      goalTitle: milestone.goalTitle,
+    })
+    have.add(title)
+  }
+  return { ...strategy, milestones: [], tasks }
 }
 
 /**
@@ -305,7 +353,7 @@ export async function strategize(env: Env, input: { brief: Brief; planningContex
  * exactly, then loosely, and only handed out by position when the strategist
  * produced exactly one milestone per focus goal.
  */
-function bindFocus(strategy: Strategy, focus: string[]): Strategy {
+function bindFocus(strategy: Strategy, focus: string[], positionalTasks = false): Strategy {
   if (!focus.length) return strategy
   const oneToOne = strategy.milestones.length === focus.length
   const match = (title: string | null | undefined): string | null => {
@@ -328,7 +376,10 @@ function bindFocus(strategy: Strategy, focus: string[]): Strategy {
       const goalTitle = resolve(milestone.goalTitle, index)
       return { ...milestone, goalTitle, tasks: milestone.tasks.map((task) => ({ ...task, goalTitle })) }
     }),
-    tasks: strategy.tasks.map((task) => ({ ...task, goalTitle: match(task.goalTitle) })),
+    tasks: strategy.tasks.map((task, index) => ({
+      ...task,
+      goalTitle: match(task.goalTitle) ?? (positionalTasks && strategy.tasks.length === focus.length ? focus[index] ?? null : null),
+    })),
   }
 }
 

@@ -31,23 +31,36 @@ const GOALS_REVIEW = /\b(my|all|mere|meri|sab)\s+goals?\b|\bgoals?\s+(ko|check|r
 const REVIEW_VERB = /(check|review|plan|make|build|dekho|dekh|banao|bana|batao|analy)/i
 const isGoalsReview = (text: string) => GOALS_REVIEW.test(text) && REVIEW_VERB.test(text)
 
-const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
+// "Make a task for all my goals" is not a request for a new plan: it asks for
+// one task on every goal already recorded. Recognised here so every goal is
+// covered, however many there are.
+const TASK_WORD = /\b(tasks?|kaam)\b/i
+const MAKE_WORD = /(banao|bana|banado|banade|make|create|add|schedule|likho|plan|karo|kar\s*do)/i
+const isAllGoalsTaskRequest = (text: string) => TASK_WORD.test(text) && /\bgoals?\b/i.test(text) && MAKE_WORD.test(text)
 
-/** The goals a review covers: open ones, most urgent first, at most five. */
-function focusGoals(goals: Goal[]): Goal[] {
-  return [...goals].sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9)).slice(0, 5)
+const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
+const MAX_REVIEW_GOALS = 5
+/** A task for every goal can cover the whole workspace; the output budget is sized for this. */
+const MAX_ALL_GOALS = 60
+
+/** The goals a review covers: open ones, most urgent first, at most five — or all of them when asked. */
+function focusGoals(goals: Goal[], all = false): Goal[] {
+  const sorted = [...goals].sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9))
+  return sorted.slice(0, all ? MAX_ALL_GOALS : MAX_REVIEW_GOALS)
 }
 
-function reviewBlock(goals: Goal[]): string {
+function reviewBlock(goals: Goal[], bulkTasks = false): string {
   const rows = goals.map((goal, index) => {
     const open = goal.counts.tasks - goal.counts.tasksDone
     return `${index + 1}. ${goal.title} [${goal.priority}, ${goal.progress}% done, ${open} open task${open === 1 ? '' : 's'}, target ${goal.targetDate ?? 'unset'}]`
   })
   return [
     'THE PERSON IS ASKING ABOUT THE GOALS RECORDED IN THIS WORKSPACE, NOT REMEMBERED AMBITIONS.',
-    'They mean these, in priority order:',
+    bulkTasks ? `They asked for a task on every one of these ${goals.length} goals:` : 'They mean these, in priority order:',
     ...rows,
-    'Write a brief for exactly these goals. Do not plan assets, purchases or side projects they did not record here. Cover at most five and put every unknown (price, industry, timeframe) into assumptions, not questions.',
+    bulkTasks
+      ? `Write a brief that covers all ${goals.length} goals. Every goal gets exactly one task, in tasks[], with that goal's exact title in goalTitle, and no milestones. Do not skip a goal and do not add a goal that is not in this list. Put every unknown (price, industry, timeframe) into assumptions, not questions.`
+      : 'Write a brief for exactly these goals. Do not plan assets, purchases or side projects they did not record here. Cover at most five and put every unknown (price, industry, timeframe) into assumptions, not questions.',
   ].join('\n')
 }
 
@@ -186,12 +199,13 @@ chat.post('/', async (c) => {
     .bind(userMessageId, owner, threadId, textOnly, userAt)
     .run()
 
-  const reviewGoals = !checkin && isGoalsReview(textOnly) ? focusGoals(await listGoals(db, owner, false)) : []
+  const bulkTasks = !checkin && isAllGoalsTaskRequest(textOnly)
+  const reviewGoals = !checkin && (bulkTasks || isGoalsReview(textOnly)) ? focusGoals(await listGoals(db, owner, false), bulkTasks) : []
   const reviewMemories = reviewGoals.length ? await listMemories(db, owner) : []
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
     : reviewGoals.length
-      ? `${enriched}\n\n${reviewBlock(reviewGoals)}`
+      ? `${enriched}\n\n${reviewBlock(reviewGoals, bulkTasks && reviewGoals.length > 1)}`
       : enriched
   const usage = { used: used + 1, limit: DAILY_MESSAGE_LIMIT, resetsAt: dayRange().end }
   inflight.set(owner, Date.now())
@@ -257,6 +271,7 @@ chat.post('/', async (c) => {
           brief,
           planningContext: await buildPlanningContext(db, owner),
           focus: reviewGoals.map((goal) => goal.title),
+          bulkTasks: bulkTasks && reviewGoals.length > 1,
         })
         await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
