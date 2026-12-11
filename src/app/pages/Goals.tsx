@@ -6,7 +6,7 @@ import { shortDate } from '../../shared/dates'
 import type { Goal, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
-import { useCreateGoal, useGoals } from '../lib/api'
+import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
 import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
@@ -26,7 +26,11 @@ export function Goals() {
   const { data, isLoading } = useGoals()
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
+  const [bulkOpen, setBulkOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const bulk = useTasksFromGoals()
+  const toast = useToast()
+  const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
   const items = data?.items ?? []
   const needle = query.trim().toLowerCase()
   const searching = needle.length > 0
@@ -48,10 +52,16 @@ export function Goals() {
         title="Goals"
         description="Every goal here was either approved by you from a plan, or written by you directly. Progress is measured from the work, not guessed."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            <Plus className="size-4" />
-            New goal
-          </Button>
+          <>
+            <Button onClick={() => setBulkOpen(true)} disabled={activeCount === 0} title="Make one task for each active goal">
+              <ListChecks className="size-4" />
+              Goals to tasks
+            </Button>
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus className="size-4" />
+              New goal
+            </Button>
+          </>
         }
       />
       <PageBody>
@@ -143,6 +153,37 @@ export function Goals() {
           </div>
         )}
       </PageBody>
+      <Dialog
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        title="Turn goals into tasks"
+        description="One task is made for each active goal that has no open task. The task takes the goal title, its priority and its target date."
+        width={420}
+        footer={
+          <>
+            <Button onClick={() => setBulkOpen(false)}>Cancel</Button>
+            <Button
+              variant="primary"
+              loading={bulk.isPending}
+              onClick={() =>
+                bulk.mutate(undefined, {
+                  onSuccess: ({ created, skipped }) => {
+                    toast(`${created} task${created === 1 ? '' : 's'} created${skipped > 0 ? ` · ${skipped} goal${skipped === 1 ? '' : 's'} already had an open task` : ''}`)
+                    setBulkOpen(false)
+                  },
+                  onError: (error) => toast(error instanceof Error ? error.message : 'Could not make the tasks', 'danger'),
+                })
+              }
+            >
+              Make tasks
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12.5px] leading-relaxed text-muted">
+          {activeCount} active goal{activeCount === 1 ? '' : 's'} in your workspace. Goals that already have an open task are skipped, so you can press this again later without making duplicates.
+        </p>
+      </Dialog>
       <NewGoalDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )

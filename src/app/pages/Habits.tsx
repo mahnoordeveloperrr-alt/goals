@@ -43,33 +43,31 @@ export function Habits() {
         }
       />
       <PageBody>
-        {items.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">
-              <Search className="size-4 shrink-0 text-faint" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search habits…"
-                aria-label="Search habits"
-                className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="Clear search"
-                  onClick={() => setQuery('')}
-                  className="grid size-5 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-            <span className="text-[12px] text-faint">
-              {filtered.length} {searching ? 'found' : 'shown'}
-            </span>
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">
+            <Search className="size-4 shrink-0 text-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search habits…"
+              aria-label="Search habits"
+              className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+                className="grid size-5 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
           </div>
-        )}
+          <span className="text-[12px] text-faint">
+            {filtered.length} {searching ? 'found' : 'shown'}
+          </span>
+        </div>
         {items.length > 0 && (
           <p className="mb-4 text-[12.5px] text-muted">
             {doneToday} of {dueToday.length} done today · {items.reduce((best, habit) => Math.max(best, habit.streak), 0)}-day best streak

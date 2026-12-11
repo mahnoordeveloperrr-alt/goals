@@ -28,6 +28,40 @@ tasks.get('/', async (c) => {
   return privateJson(c, { items })
 })
 
+/**
+ * One task for every active goal that has no open task yet, in one press.
+ * A goal that already has an open task is skipped, so a second press does not
+ * make duplicate work.
+ */
+tasks.post('/from-goals', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const rows = await db
+    .prepare(
+      `SELECT g.id, g.title, g.priority, g.target_date, g.success_metric
+       FROM goals g
+       WHERE g.owner_sub = ? AND g.status = 'active'
+         AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.owner_sub = g.owner_sub AND t.goal_id = g.id AND t.status != 'done')
+       ORDER BY CASE g.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, g.created_at ASC`,
+    )
+    .bind(owner)
+    .all()
+  const goals = rows.results as { id: string; title: string; priority: string; target_date: string | null; success_metric: string | null }[]
+  const active = await db.prepare(`SELECT COUNT(*) AS n FROM goals WHERE owner_sub = ? AND status = 'active'`).bind(owner).first<{ n: number }>()
+  const at = now()
+  for (const goal of goals) {
+    await db
+      .prepare(
+        `INSERT INTO tasks (id, owner_sub, goal_id, milestone_id, title, detail, due_date, start_time, status, priority, estimate_minutes, created_at)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, 'todo', ?, NULL, ?)`,
+      )
+      .bind(id(), owner, goal.id, goal.title, goal.success_metric ?? '', goal.target_date, oneOf(goal.priority, PRIORITIES, 'medium'), at)
+      .run()
+    await recomputeGoal(db, owner, goal.id)
+  }
+  return privateJson(c, { created: goals.length, skipped: Math.max(0, Number(active?.n ?? 0) - goals.length) })
+})
+
 tasks.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub

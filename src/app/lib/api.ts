@@ -389,6 +389,15 @@ export function useCreateTask() {
   })
 }
 
+/** Make one task for every active goal that has no open task yet. */
+export function useTasksFromGoals() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ created: number; skipped: number }>('/tasks/from-goals', { method: 'POST', json: {} }),
+    onSuccess: () => refresh(client),
+  })
+}
+
 export function useUpdateTask() {
   const client = useQueryClient()
   return useMutation({
