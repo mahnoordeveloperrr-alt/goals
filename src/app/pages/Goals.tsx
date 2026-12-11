@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Target } from 'lucide-react'
+import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Search, Target, X } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
@@ -26,8 +26,11 @@ export function Goals() {
   const { data, isLoading } = useGoals()
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
+  const [query, setQuery] = useState('')
   const items = data?.items ?? []
-  const filtered = items.filter((goal) =>
+  const needle = query.trim().toLowerCase()
+  const searching = needle.length > 0
+  const inFilter = items.filter((goal) =>
     filter === 'all'
       ? true
       : filter === 'achieved'
@@ -36,6 +39,8 @@ export function Goals() {
           ? goal.status === 'archived'
           : goal.status === filter,
   )
+  // A search looks at every goal, not only the ones in the chosen status tab.
+  const filtered = searching ? items.filter((goal) => goalMatches(goal, needle)) : inFilter
 
   return (
     <>
@@ -51,6 +56,26 @@ export function Goals() {
       />
       <PageBody>
         <div className="mb-4 flex flex-wrap items-center gap-2">
+          <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">
+            <Search className="size-4 shrink-0 text-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search goals…"
+              aria-label="Search goals"
+              className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-faint"
+            />
+            {query && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setQuery('')}
+                className="grid size-5 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
           <Segmented
             value={filter}
             onChange={setFilter}
@@ -62,7 +87,9 @@ export function Goals() {
               { value: 'all', label: 'All' },
             ]}
           />
-          <span className="text-[12px] text-faint">{filtered.length} shown</span>
+          <span className="text-[12px] text-faint">
+            {filtered.length} {searching ? 'found' : 'shown'}
+          </span>
         </div>
 
         {isLoading ? (
@@ -74,11 +101,13 @@ export function Goals() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<Target />}
-            title={items.length === 0 ? 'No goals yet' : 'Nothing in this view'}
+            title={items.length === 0 ? 'No goals yet' : searching ? 'No goal matches your search' : 'Nothing in this view'}
             description={
               items.length === 0
                 ? 'Open the Coach and describe what you want to change. The agents will propose a dated plan; approving it creates your first goal, milestones and tasks.'
-                : 'Try another filter, or start a new goal.'
+                : searching
+                  ? 'No title, description, category or plan step matches this search. Clear the search to see your goals again.'
+                  : 'Try another filter, or start a new goal.'
             }
             action={
               items.length === 0 ? (
@@ -117,6 +146,13 @@ export function Goals() {
       <NewGoalDialog open={creating} onClose={() => setCreating(false)} />
     </>
   )
+}
+
+/** True when the search text is in the goal's title, description, category or plan steps. */
+function goalMatches(goal: Goal, needle: string): boolean {
+  const fields = [goal.title, goal.description, goal.category, goal.successMetric ?? '']
+  if (fields.some((value) => value.toLowerCase().includes(needle))) return true
+  return goal.steps.some((step) => step.title.toLowerCase().includes(needle) || step.detail.toLowerCase().includes(needle))
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
