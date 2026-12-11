@@ -3,7 +3,7 @@
 // so this plans in small batches: one short call per batch, merged into a single
 // proposal. It still only proposes; nothing is written until the person approves.
 
-import { isDateKey, todayKey } from '../../shared/dates'
+import { addDays, isDateKey, todayKey } from '../../shared/dates'
 import type { Brief, Goal, Priority, Strategy, StrategyTask } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
@@ -105,6 +105,21 @@ async function planBatch(env: Env, brief: Brief, batch: Goal[]): Promise<Strateg
   return tasks
 }
 
+/** Two tasks a day at most. A workspace of fifty goals must not land on one date. */
+const DAY_CAP = 2
+
+function spreadDates(tasks: StrategyTask[]): void {
+  const counts = new Map<string, number>()
+  const ordered = [...tasks].sort((a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31'))
+  const today = todayKey()
+  for (const task of ordered) {
+    let day = task.dueDate && task.dueDate > today ? task.dueDate : today
+    while ((counts.get(day) ?? 0) >= DAY_CAP) day = addDays(day, 1)
+    counts.set(day, (counts.get(day) ?? 0) + 1)
+    task.dueDate = day
+  }
+}
+
 export type BulkPlan = { strategy: Strategy; planned: number; skipped: string[] }
 
 /** One task for every goal, planned in batches, returned as one proposal. */
@@ -132,6 +147,7 @@ export async function planForEveryGoal(env: Env, input: { brief: Brief; goals: G
     skipped.push(...batch.filter((goal) => !covered.has(normal(goal.title))).map((goal) => goal.title))
   }
   if (!tasks.length) throw new AiError('unavailable', 'The tasks could not be planned right now. Try again in a minute.', 502)
+  spreadDates(tasks)
 
   const assessment = [
     `Planned one task for ${tasks.length} of ${input.goals.length} goals in the workspace.`,
