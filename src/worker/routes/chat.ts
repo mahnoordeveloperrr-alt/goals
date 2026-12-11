@@ -9,6 +9,7 @@ import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS
 import { todayKey } from '../../shared/dates'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
+import { planForEveryGoal } from '../agents/bulkPlan'
 import { explain, interpret, strategize } from '../agents/orchestrator'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
 import type { AppContext } from '../env'
@@ -59,7 +60,7 @@ function reviewBlock(goals: Goal[], bulkTasks = false): string {
     bulkTasks ? `They asked for a task on every one of these ${goals.length} goals:` : 'They mean these, in priority order:',
     ...rows,
     bulkTasks
-      ? `Write a brief that covers all ${goals.length} goals. Every goal gets exactly one task, in tasks[], with that goal's exact title in goalTitle, and no milestones. Do not skip a goal and do not add a goal that is not in this list. Put every unknown (price, industry, timeframe) into assumptions, not questions.`
+      ? `Write a brief that covers all ${goals.length} goals, with one task per goal. Do not skip a goal and do not add a goal that is not in this list. Put every unknown (price, industry, timeframe) into assumptions, not questions.`
       : 'Write a brief for exactly these goals. Do not plan assets, purchases or side projects they did not record here. Cover at most five and put every unknown (price, industry, timeframe) into assumptions, not questions.',
   ].join('\n')
 }
@@ -267,12 +268,16 @@ chat.post('/', async (c) => {
         await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
 
         await send({ type: 'stage', stage: 'strategizing' })
-        const strategy = await strategize(c.env, {
-          brief,
-          planningContext: await buildPlanningContext(db, owner),
-          focus: reviewGoals.map((goal) => goal.title),
-          bulkTasks: bulkTasks && reviewGoals.length > 1,
-        })
+        // A task for every goal is planned in small batches: one big call over
+        // the whole workspace does not fit a free key's tokens a minute.
+        const strategy =
+          bulkTasks && reviewGoals.length > 1
+            ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
+            : await strategize(c.env, {
+                brief,
+                planningContext: await buildPlanningContext(db, owner),
+                focus: reviewGoals.map((goal) => goal.title),
+              })
         await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
         await send({ type: 'stage', stage: 'explaining' })
