@@ -38,6 +38,7 @@ import { useCheckins, useMe, useOverview } from '../lib/api'
 import { scheduleCheckinReminder } from '../lib/notifications'
 import { startNewConversation } from '../lib/coach'
 import { cx } from '../lib/cx'
+import { CheerBar } from './Mascot'
 import { Avatar, Button } from './ui'
 
 const NAV = [
@@ -142,6 +143,7 @@ export function Shell() {
             <Plus />
           </Button>
         </header>
+        <CheerBar />
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Outlet />
         </main>
