@@ -13,7 +13,7 @@ const BATCH = 8
 const MAX_TOKENS = 1_400
 const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high', 'critical']
 
-const SYSTEM = `You plan one next task for each goal a person wrote in their own goal workspace. You never see the conversation.\n\nRules:\n- Exactly one task per goal, in the order given, with that goal's exact title in goalTitle. Skip no goal.\n- A task is one action they can start now and finish in one sitting: name the exact thing (a draft, a message, a call, a page count), never a category, never "research" or "make a list".\n- When the goal already has open steps or tasks, the new task comes after them and does not repeat them.\n- dueDate: YYYY-MM-DD, on or after TODAY, spread across the next seven days. Never put more than two tasks on one day.\n- priority: low | medium | high | critical, from the goal's own urgency.\n- detail: one short sentence on how to start.\n- Use only what the goal states. Never invent a price, client, person or number.\n- Language: write title and detail in the same language as the goal titles. Roman Urdu stays Roman Urdu in Latin letters; never use Urdu, Arabic or Devanagari script.\n\nReturn only this JSON object, no prose and no code fences:\n{"tasks":[{"goalTitle":"","title":"","detail":"","dueDate":"YYYY-MM-DD","priority":"medium"}]}`
+const SYSTEM = `You plan one next task for each goal a person wrote in their own goal workspace. You never see the conversation.\n\nRules:\n- Exactly one task per goal, in the order given, with that goal's exact title in goalTitle. Skip no goal.\n- A task is one action they can start now and finish in one sitting: name the exact thing (a draft, a message, a call, a page count), never a category, never "research" or "make a list".\n- When the goal already has open steps or tasks, the new task comes after them and does not repeat them.\n- dueDate: YYYY-MM-DD, on or after TODAY. Never put more than two tasks on one day; use the next thirty days when there are many goals.\n- priority: low | medium | high | critical, from the goal's own urgency.\n- detail: one short sentence on how to start.\n- Use only what the goal states. Never invent a price, client, person or number.\n- Language: write title and detail in the same language as the goal titles. Roman Urdu stays Roman Urdu in Latin letters; never use Urdu, Arabic or Devanagari script.\n\nReturn only this JSON object, no prose and no code fences:\n{"tasks":[{"goalTitle":"","title":"","detail":"","dueDate":"YYYY-MM-DD","priority":"medium"}]}`
 
 const s = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 const normal = (value: string) => value.trim().toLowerCase()
@@ -113,17 +113,23 @@ export async function planForEveryGoal(env: Env, input: { brief: Brief; goals: G
   const skipped: string[] = []
   for (let start = 0; start < input.goals.length; start += BATCH) {
     const batch = input.goals.slice(start, start + BATCH)
-    try {
-      const planned = await planBatch(env, input.brief, batch)
-      tasks.push(...planned)
-      const covered = new Set(planned.map((task) => normal(task.goalTitle ?? '')))
-      skipped.push(...batch.filter((goal) => !covered.has(normal(goal.title))).map((goal) => goal.title))
-    } catch (error) {
-      // A busy or oversized batch is not worth losing the whole turn over: plan
-      // the rest, and say in the assessment which goals still have no task.
-      if (!(error instanceof AiError) || !['busy', 'too_large', 'truncated', 'unavailable'].includes(error.code)) throw error
-      skipped.push(...batch.map((goal) => goal.title))
+    let planned: StrategyTask[] = []
+    // A rate-limited batch is worth one retry before its goals are reported
+    // as planned later: the person asked for a task on every goal.
+    for (let attempt = 0; attempt < 2 && !planned.length; attempt += 1) {
+      try {
+        planned = await planBatch(env, input.brief, batch)
+      } catch (error) {
+        // A busy or oversized batch is not worth losing the whole turn over:
+        // plan the rest, and say in the assessment which goals have no task.
+        const recoverable = error instanceof AiError && ['busy', 'too_large', 'truncated', 'unavailable'].includes(error.code)
+        if (!recoverable) throw error
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 2_000))
+      }
     }
+    tasks.push(...planned)
+    const covered = new Set(planned.map((task) => normal(task.goalTitle ?? '')))
+    skipped.push(...batch.filter((goal) => !covered.has(normal(goal.title))).map((goal) => goal.title))
   }
   if (!tasks.length) throw new AiError('unavailable', 'The tasks could not be planned right now. Try again in a minute.', 502)
 

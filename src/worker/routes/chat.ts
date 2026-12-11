@@ -260,7 +260,13 @@ chat.post('/', async (c) => {
       const understanding = await interpret(c.env, { context, history, message: instruction })
       await remember(understanding.memory)
 
-      const brief = understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
+      // A task for every goal is planned from the goals themselves, so the
+      // brief is built here too: the Interpreter's brief tends to describe a
+      // plan about planning instead of one task per goal.
+      const brief =
+        bulkTasks && reviewGoals.length
+          ? reviewBrief(reviewGoals, reviewMemories)
+          : understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
 
       if (!brief) {
         await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
@@ -271,7 +277,7 @@ chat.post('/', async (c) => {
         // A task for every goal is planned in small batches: one big call over
         // the whole workspace does not fit a free key's tokens a minute.
         const strategy =
-          bulkTasks && reviewGoals.length > 1
+          bulkTasks && reviewGoals.length > 0
             ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
             : await strategize(c.env, {
                 brief,

@@ -76,15 +76,19 @@ proposals.post('/:id/approve', async (c) => {
   }
 
   for (const milestone of payload.milestones ?? []) {
-    const milestoneId = id()
     const milestoneGoalId = goalId ?? linkedGoal(milestone.goalTitle)
-    if (milestoneGoalId) touched.add(milestoneGoalId)
-    milestoneCount += 1
-    statements.push(
-      db
-        .prepare(`INSERT INTO milestones (id, owner_sub, goal_id, title, detail, due_date, status, position, created_at) VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?)`)
-        .bind(milestoneId, owner, milestoneGoalId, milestone.title, milestone.detail, milestone.dueDate, milestoneCount - 1, t),
-    )
+    // A milestone belongs to a goal. When the plan could not tie it to one, the
+    // approval must still go through: its tasks are written on their own.
+    const milestoneId = milestoneGoalId ? id() : null
+    if (milestoneGoalId && milestoneId) {
+      touched.add(milestoneGoalId)
+      milestoneCount += 1
+      statements.push(
+        db
+          .prepare(`INSERT INTO milestones (id, owner_sub, goal_id, title, detail, due_date, status, position, created_at) VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?)`)
+          .bind(milestoneId, owner, milestoneGoalId, milestone.title, milestone.detail, milestone.dueDate, milestoneCount - 1, t),
+      )
+    }
     for (const task of milestone.tasks ?? []) {
       const taskGoalId = milestoneGoalId ?? linkedGoal(task.goalTitle)
       if (taskGoalId) touched.add(taskGoalId)
