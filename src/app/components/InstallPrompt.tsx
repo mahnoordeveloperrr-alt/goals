@@ -24,7 +24,7 @@ export function InstallPrompt() {
   if (dismissed || !deferred) return null
 
   return (
-    <div className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-md rounded-tile border border-line bg-surface p-3 shadow-dialog md:bottom-5 md:left-auto md:right-5 md:mx-0">
+    <div className="fixed inset-x-3 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-50 mx-auto max-w-md rounded-tile border border-line bg-surface p-3 shadow-dialog md:bottom-5 md:left-auto md:right-5 md:mx-0 md:mb-0">
       <div className="flex items-start gap-3">
         <span className="grid size-9 shrink-0 place-items-center rounded-control bg-fg text-bg">
           <Download className="size-4" />

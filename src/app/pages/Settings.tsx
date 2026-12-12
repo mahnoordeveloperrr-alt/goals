@@ -108,8 +108,8 @@ export function Settings() {
                 agent={me?.agents.strategist}
               />
             </dl>
-            <p className="mt-3 flex items-start gap-1.5 text-[11.5px] leading-relaxed text-faint">
-              <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+            <p className="mt-3 text-[11.5px] leading-relaxed text-faint">
+              <ShieldCheck className="mr-1 inline size-3.5 align-[-2px]" />
               Override either with <code className="rounded bg-surface-2 px-1">AGENT_INTERPRETER_MODEL</code> or{' '}
               <code className="rounded bg-surface-2 px-1">AGENT_STRATEGIST_MODEL</code>. Ids must be on the allowlist in{' '}
               <code className="rounded bg-surface-2 px-1">src/shared/config.ts</code>; the Worker refuses anything else and falls back to the default if your key cannot use a

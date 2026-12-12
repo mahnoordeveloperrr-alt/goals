@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { aiConfigured } from './ai'
 import { authMode, requireUser } from './auth'
-import { requireDb } from './db'
+import { errorText, requireDb, schemaProblems } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
 import { assistant } from './routes/assistant'
@@ -29,6 +29,27 @@ app.get('/api/auth/status', (c) => {
   return c.json({ mode: authMode(c.env, c.req.raw), database: Boolean(c.env.DB), ai: aiConfigured(c.env) })
 })
 app.get('/api/health', (c) => c.json({ ok: true }))
+
+/**
+ * Why is the database refusing work? Shows the real D1 message and the row count
+ * of each table, so a broken schema or a lost binding is visible from a browser.
+ * Counts only; no content is read here.
+ */
+app.get('/api/diag', async (c) => {
+  const db = c.env.DB
+  if (!db) return c.json({ database: false, problems: schemaProblems() })
+  const tables = ['users', 'goals', 'milestones', 'tasks', 'habits', 'habit_logs', 'goal_steps', 'threads', 'chat_messages', 'proposals', 'memories', 'profiles']
+  const counts: Record<string, unknown> = {}
+  for (const table of tables) {
+    try {
+      const row = await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>()
+      counts[table] = Number(row?.n ?? 0)
+    } catch (error) {
+      counts[table] = `error: ${errorText(error)}`
+    }
+  }
+  return c.json({ database: true, problems: schemaProblems(), counts })
+})
 
 const api = new Hono<AppContext>()
 api.use('*', requireUser, requireDb)

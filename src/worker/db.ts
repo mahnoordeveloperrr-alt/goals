@@ -250,9 +250,18 @@ const MIGRATIONS = [
 
 const ready = new WeakMap<D1Database, Promise<void>>()
 
+// Kept so /api/diag can show why the database is refusing work, without a log tail.
+const problems: string[] = []
+
 function noteProblem(message: string): void {
   console.warn('Schema problem:', message)
+  if (problems.length < 20) problems.push(message)
 }
+
+export const schemaProblems = (): string[] => problems
+
+/** The real reason a statement failed. D1 hides it behind a generic error otherwise. */
+export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 async function initSchema(db: D1Database): Promise<void> {
   try {

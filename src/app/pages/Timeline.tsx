@@ -124,7 +124,7 @@ export function TimelinePage() {
             <select
               value={selectedGoal ?? ''}
               onChange={(e) => setSelectedGoal(e.target.value || null)}
-              className="h-8 rounded-control border border-line bg-surface px-2 text-[12.5px]"
+              className="h-8 w-full max-w-full rounded-control border border-line bg-surface px-2 text-[12.5px] sm:w-auto"
               aria-label="Filter by goal"
             >
               <option value="">All goals</option>

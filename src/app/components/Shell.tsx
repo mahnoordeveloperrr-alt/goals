@@ -152,7 +152,7 @@ export function Shell() {
           </Button>
         </header>
         <CheerBar />
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-14 md:pb-0">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
           <Outlet />
         </main>
       </div>
@@ -256,7 +256,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
         <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
         {description && <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-muted">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">{actions}</div>}
     </header>
   )
 }
