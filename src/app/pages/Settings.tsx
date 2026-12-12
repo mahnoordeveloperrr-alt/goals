@@ -1,5 +1,5 @@
 import { Bell, KeyRound, ShieldCheck, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 
 import { BRAND, INTERPRETER, PROVIDERS, STRATEGIST } from '../../shared/config'
@@ -7,7 +7,7 @@ import type { AgentModel } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Avatar, Badge, Button, Card, ConfirmDialog, useToast } from '../components/ui'
 import { useCheckAi, useDeleteAllData, useMe, useDigestPreview, useSendDigest } from '../lib/api'
-import { notificationsSupported, notificationPermission, requestNotificationPermission, showLocalNotification } from '../lib/notifications'
+import { notificationsSupported, notificationPermission, requestNotificationPermission, showLocalNotification, subscribePush, unsubscribePush, currentPushSubscription } from '../lib/notifications'
 
 export function Settings() {
   const { data: me } = useMe()
@@ -16,6 +16,10 @@ export function Settings() {
   const [confirm, setConfirm] = useState(false)
   const check = useCheckAi()
   const [probe, setProbe] = useState<{ ok: boolean; message: string } | null>(null)
+  const [pushOn, setPushOn] = useState(false)
+  useEffect(() => {
+    void currentPushSubscription().then((sub) => setPushOn(Boolean(sub)))
+  }, [])
   const name = me?.user.name ?? me?.user.email ?? 'You'
   const provider = PROVIDERS[me?.capabilities.provider ?? 'freebuff']
 
@@ -148,10 +152,33 @@ export function Settings() {
                 {notificationPermission() === 'granted' ? 'Send test' : 'Enable'}
               </Button>
             </div>
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-tile bg-surface-2/70 px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-medium">Background push</p>
+                <p className="text-[11.5px] text-faint">Reminders when the app is closed. Subscribes this device.</p>
+              </div>
+              <Button
+                size="sm"
+                variant={pushOn ? 'secondary' : 'primary'}
+                disabled={!notificationsSupported() || notificationPermission() !== 'granted'}
+                onClick={async () => {
+                  if (pushOn) {
+                    await unsubscribePush()
+                    setPushOn(false)
+                    toast('Background push disabled')
+                  } else {
+                    const sub = await subscribePush()
+                    if (sub) { setPushOn(true); toast('Background push enabled') }
+                    else toast('Could not subscribe. Check the VAPID key.', 'danger')
+                  }
+                }}
+              >
+                {pushOn ? 'Disable' : 'Enable'}
+              </Button>
+            </div>
             <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-              True background push (reminders when the app is closed) requires a VAPID key pair. Store the private key as{' '}
-              <code className="rounded bg-surface-2 px-1">VAPID_PRIVATE_KEY</code> and the public key as{' '}
-              <code className="rounded bg-surface-2 px-1">VAPID_PUBLIC_KEY</code> in Sites → Secrets, then redeploy.
+              True background push requires the VAPID private key. Store it as{' '}
+              <code className="rounded bg-surface-2 px-1">VAPID_PRIVATE_KEY</code> in Sites → Secrets, then redeploy.
             </p>
           </Card>
 

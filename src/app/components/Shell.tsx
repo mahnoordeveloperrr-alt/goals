@@ -35,11 +35,13 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router'
 
 import { BRAND, INTERPRETER, STRATEGIST } from '../../shared/config'
 import { useCheckins, useMe, useOverview } from '../lib/api'
-import { scheduleCheckinReminder } from '../lib/notifications'
+import { scheduleCheckinReminder, scheduleTaskReminders, scheduleHabitReminders } from '../lib/notifications'
 import { startNewConversation } from '../lib/coach'
 import { cx } from '../lib/cx'
 import { CheerBar } from './Mascot'
 import { Avatar, Button } from './ui'
+import { InstallPrompt } from './InstallPrompt'
+import { BottomNav } from './BottomNav'
 
 const NAV = [
   { to: '/', label: 'Coach', icon: MessageSquare, end: true },
@@ -85,12 +87,18 @@ export function Shell() {
   const online = useOnline()
   const location = useLocation()
   const { data: checkins } = useCheckins()
+  const { data: overview } = useOverview()
   useEffect(() => setDrawer(false), [location.pathname, location.search])
   useEffect(() => {
     if (!checkins) return
     const due = checkins.dailyDue || checkins.weeklyDue
     scheduleCheckinReminder(due, false)
   }, [checkins])
+  useEffect(() => {
+    if (!overview) return
+    scheduleTaskReminders(overview.today ?? [])
+    scheduleHabitReminders(overview.habits ?? [])
+  }, [overview])
   return (
     <div className="relative flex h-dvh overflow-hidden">
       {!online && (
@@ -144,10 +152,12 @@ export function Shell() {
           </Button>
         </header>
         <CheerBar />
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col pb-14 md:pb-0">
           <Outlet />
         </main>
       </div>
+      <InstallPrompt />
+      <BottomNav />
     </div>
   )
 }
