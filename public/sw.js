@@ -4,8 +4,8 @@
 // but remains readable when the connection drops. Other API/auth routes stay
 // network-only: a cached 401 or a stale plan would be worse than an honest
 // failure.
-const SHELL_CACHE = 'manzil-shell-v3'
-const DATA_CACHE = 'manzil-data-v1'
+const SHELL_CACHE = 'manzil-shell-v4'
+const DATA_CACHE = 'manzil-data-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon.svg']
 
 self.addEventListener('install', (event) => {
