@@ -1,6 +1,8 @@
-import { Bell, Bot, Dumbbell, Sparkles } from 'lucide-react'
+import { Bell, Bot, ChevronDown, Dumbbell, Sparkles } from 'lucide-react'
+import { useState } from 'react'
 
 import type { Briefing, NudgeKind } from '../../shared/types'
+import { cx } from '../lib/cx'
 import { Badge, Button, Card } from './ui'
 
 function NudgeList({ title, kind, items }: { title: string; kind: NudgeKind; items: Briefing['nudges'] }) {
@@ -38,6 +40,10 @@ export function AssistantCard({
   error: string | null
   onGenerate: () => void
 }) {
+  // On a phone the briefing is folded to its greeting: one tap opens the
+  // nudges. Wide screens always show them.
+  const [open, setOpen] = useState(false)
+
   if (loading) return <div className="h-[180px] animate-pulse rounded-card bg-surface-2/60" />
 
   return (
@@ -64,7 +70,16 @@ export function AssistantCard({
       {briefing ? (
         <div className="mt-3 space-y-3">
           <p className="text-[13.5px] leading-relaxed">{briefing.greeting}</p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setOpen((value) => !value)}
+            aria-expanded={open}
+            className="flex items-center gap-1.5 text-[12px] font-medium text-accent sm:hidden"
+          >
+            {briefing.nudges.length} nudge{briefing.nudges.length === 1 ? '' : 's'} for today
+            <ChevronDown className={cx('size-3.5 transition-transform', open && 'rotate-180')} />
+          </button>
+          <div className={cx('gap-4 sm:grid sm:grid-cols-2', open ? 'grid' : 'hidden sm:grid')}>
             <NudgeList title="Do not forget" kind="reminder" items={briefing.nudges} />
             <NudgeList title="Practise before" kind="practice" items={briefing.nudges} />
           </div>

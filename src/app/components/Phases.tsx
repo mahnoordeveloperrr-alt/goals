@@ -54,7 +54,7 @@ function PhaseRow({ item, onSave }: { item: PhaseItem; onSave: (patch: { done?: 
         maxLength={240}
         placeholder="one line: what you did"
         aria-label={`What you did for ${meta?.label}`}
-        className="h-8 w-full max-w-[240px] text-[12px]"
+        className="h-8 w-full text-[12px] sm:max-w-[240px]"
       />
 
       <span className="flex items-center gap-1" title="Last 7 days">

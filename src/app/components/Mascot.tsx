@@ -100,9 +100,9 @@ export function CheerBar() {
   const line = lines[turn % lines.length]
 
   return (
-    <div className="flex shrink-0 items-center gap-2.5 border-b border-line bg-accent-soft/40 px-4 py-1.5 md:px-6">
-      <Mascot size={32} className="shrink-0" />
-      <p className="min-w-0 flex-1 text-[12.5px] leading-snug text-muted">{line}</p>
+    <div className="flex shrink-0 items-center gap-2 border-b border-line bg-accent-soft/40 px-3 py-1.5 sm:gap-2.5 sm:px-4 md:px-6">
+      <Mascot size={26} className="shrink-0" />
+      <p className="line-clamp-2 min-w-0 flex-1 text-[12px] leading-snug text-muted sm:text-[12.5px]">{line}</p>
       <button
         type="button"
         aria-label="Another line from Zara"

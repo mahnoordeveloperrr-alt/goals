@@ -251,10 +251,12 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
 /** A page header shared by every workspace page. */
 export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3 px-5 pb-5 pt-6 sm:px-8">
+    <header className="flex flex-wrap items-end justify-between gap-2 px-4 pb-4 pt-5 sm:gap-3 sm:px-8 sm:pb-5 sm:pt-6">
       <div className="min-w-0">
-        <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em]">{title}</h1>
-        {description && <p className="mt-1 max-w-[70ch] text-[13px] leading-relaxed text-muted">{description}</p>}
+        <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em] sm:text-[24px]">{title}</h1>
+        {/* On a phone the title is the whole heading: the long copy only takes
+            room away from the work itself. */}
+        {description && <p className="mt-1 hidden max-w-[70ch] text-[13px] leading-relaxed text-muted sm:block">{description}</p>}
       </div>
       {actions && <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:shrink-0">{actions}</div>}
     </header>
@@ -264,7 +266,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
 export function PageBody({ children }: { children: ReactNode }) {
   return (
     <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1120px] px-5 pb-16 sm:px-8">{children}</div>
+      <div className="mx-auto w-full max-w-[1120px] px-4 pb-16 sm:px-8">{children}</div>
     </div>
   )
 }

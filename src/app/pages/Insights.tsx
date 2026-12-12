@@ -35,12 +35,12 @@ export function Insights() {
     <>
       <PageHeader title="Insights" description="No streaks for their own sake. These numbers come from tasks completed, goals advanced and habits ticked." />
       <PageBody>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4">
           <Stat label="Active goals" value={stats.activeGoals} note={`${stats.openTasks} open tasks`} />
           <Stat label="Done this week" value={`${stats.doneThisWeek}/${stats.weekTasksTotal || stats.doneThisWeek}`} note={`${stats.dueToday} due today · ${stats.overdue} overdue`} />
           <Stat label="Task streak" value={`${stats.taskStreak}d`} note="Consecutive days with completed work" />
           <Stat label="Completion" value={`${stats.completion}%`} note="All tasks, all time" />
-          <Stat label="Best streak" value={`${stats.bestStreak}d`} note={`${stats.habitsDoneToday}/${stats.habitsTotal} habits today`} />
+          <Stat className="col-span-2 xl:col-span-1" label="Best streak" value={`${stats.bestStreak}d`} note={`${stats.habitsDoneToday}/${stats.habitsTotal} habits today`} />
         </div>
 
         {stats.pendingProposals > 0 && (
@@ -53,7 +53,7 @@ export function Insights() {
           </Link>
         )}
 
-        <div className="mt-5 grid gap-4 lg:grid-cols-[1.1fr_1fr]">
+        <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1fr]">
           <Card className="p-4">
             <header className="flex items-baseline justify-between">
               <h2 className="text-[13.5px] font-semibold">Tasks completed per week</h2>
@@ -96,7 +96,7 @@ export function Insights() {
           </Card>
         </div>
 
-        <div className="mt-4 grid gap-4 lg:grid-cols-[1.1fr_1fr]">
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1fr]">
           <Card className="p-4">
             <header className="flex items-baseline justify-between">
               <h2 className="text-[13.5px] font-semibold">Goal progress</h2>
@@ -110,7 +110,7 @@ export function Insights() {
                   <li key={goal.id}>
                     <Link to={`/goals/${goal.id}`} className="group block">
                       <div className="flex items-baseline justify-between gap-2">
-                        <p className="truncate text-[12.5px] font-medium group-hover:text-accent">{goal.title}</p>
+                        <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium group-hover:text-accent">{goal.title}</p>
                         <span className="shrink-0 text-[11px] tabular-nums text-faint">{goal.progress}%</span>
                       </div>
                       <Progress className="mt-1.5" value={goal.progress} />

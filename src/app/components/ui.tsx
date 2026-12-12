@@ -342,10 +342,10 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
 
 export function Stat({ label, value, note, className }: { label: string; value: ReactNode; note?: string; className?: string }) {
   return (
-    <div className={cx('rounded-card bg-surface p-4 shadow-card', className)}>
-      <p className="text-[11.5px] font-medium uppercase tracking-[0.06em] text-faint">{label}</p>
-      <p className="mt-1.5 text-[24px] font-semibold leading-none tracking-[-0.02em] tabular-nums">{value}</p>
-      {note && <p className="mt-1.5 text-[12px] text-muted">{note}</p>}
+    <div className={cx('rounded-card bg-surface p-3.5 shadow-card sm:p-4', className)}>
+      <p className="text-[10.5px] font-medium uppercase tracking-[0.06em] text-faint sm:text-[11.5px]">{label}</p>
+      <p className="mt-1.5 text-[21px] font-semibold leading-none tracking-[-0.02em] tabular-nums sm:text-[24px]">{value}</p>
+      {note && <p className="mt-1.5 text-[11.5px] text-muted sm:text-[12px]">{note}</p>}
     </div>
   )
 }

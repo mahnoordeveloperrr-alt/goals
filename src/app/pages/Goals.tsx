@@ -94,32 +94,34 @@ export function Goals() {
           }}
           className="mb-3 flex flex-wrap items-center gap-2"
         >
-          <div className="flex h-10 w-full items-center gap-2 rounded-control border border-line-strong bg-surface px-3 transition-[border-color,box-shadow] focus-within:border-fg/40 focus-within:ring-[3px] focus-within:ring-fg/8 sm:w-auto sm:flex-1">
+          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-line-strong bg-surface px-2.5 transition-[border-color,box-shadow] focus-within:border-fg/40 focus-within:ring-[3px] focus-within:ring-fg/8 sm:px-3">
             <Plus className="size-4 shrink-0 text-faint" />
             <input
               ref={quickRef}
               value={quick}
               onChange={(e) => setQuick(e.target.value)}
               maxLength={120}
-              placeholder="Quick add: type a goal and press Enter"
+              placeholder="Quick add a goal…"
               aria-label="Quick add goal"
               className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-fg outline-none placeholder:text-faint"
             />
           </div>
           <Button type="submit" variant="primary" loading={quickCreate.isPending} disabled={!quick.trim()}>
-            Add goal
+            Add
           </Button>
-          <Button
-            variant="ghost"
-            disabled={!quick.trim()}
-            onClick={() => {
-              setPrefill(quick.trim())
-              setCreating(true)
-            }}
-            title="Add the same goal with a description, date and priority"
-          >
-            Add details
-          </Button>
+          <div className="hidden sm:block">
+            <Button
+              variant="ghost"
+              disabled={!quick.trim()}
+              onClick={() => {
+                setPrefill(quick.trim())
+                setCreating(true)
+              }}
+              title="Add the same goal with a description, date and priority"
+            >
+              Add details
+            </Button>
+          </div>
         </form>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">

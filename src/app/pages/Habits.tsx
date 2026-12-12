@@ -36,7 +36,7 @@ export function Habits() {
         title="Habits"
         description="The behaviours the plan depends on. A tick is data: the Interpreter sees your consistency before it asks how the week went."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
+          <Button variant="primary" className="w-full sm:w-auto" onClick={() => setCreating(true)}>
             <Plus className="size-4" />
             New habit
           </Button>
@@ -120,7 +120,7 @@ const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satu
 /** Seven chips: click a day to put the habit on it, or take it off. */
 function DayChips({ days, onChange, busy }: { days: number[]; onChange: (days: number[]) => void; busy?: boolean }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="grid w-full grid-cols-7 gap-1 sm:flex sm:w-auto sm:flex-wrap sm:gap-1.5">
       {WEEKDAYS.map((label, index) => {
         const day = index + 1
         const on = days.includes(day)
@@ -133,7 +133,7 @@ function DayChips({ days, onChange, busy }: { days: number[]; onChange: (days: n
             disabled={busy || (on && days.length === 1)}
             onClick={() => onChange(on ? days.filter((value) => value !== day) : [...days, day].sort((a, b) => a - b))}
             className={cx(
-              'h-7 w-9 rounded-tile border text-[11px] font-medium transition-colors disabled:opacity-50',
+              'h-7 w-full rounded-tile border text-[11px] font-medium transition-colors disabled:opacity-50 sm:w-9',
               on ? 'border-accent/50 bg-accent-soft text-accent' : 'border-line text-faint hover:border-line-strong',
             )}
           >
@@ -180,7 +180,7 @@ function HabitCard({ habit }: { habit: Habit }) {
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      <div className="mt-3 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
         <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">Days</span>
         <DayChips days={habit.days} busy={update.isPending} onChange={(days) => update.mutate({ id: habit.id, patch: { days } })} />
       </div>

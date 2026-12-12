@@ -97,15 +97,15 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
   const blossoms = Math.min(stats.goalsAchieved, 7)
 
   return (
-    <Card className="overflow-hidden p-4">
+    <Card className="overflow-hidden p-3.5 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
             <Sprout className="size-4 text-success" /> Your tree
           </h2>
-          <p className="mt-1 text-[11.5px] text-faint">It grows with every task you finish, habit you tick and goal you close.</p>
+          <p className="mt-1 hidden text-[11.5px] text-faint sm:block">It grows with every task you finish, habit you tick and goal you close.</p>
         </div>
-        <span className="flex flex-wrap gap-1.5">
+        <span className="hidden flex-wrap gap-1.5 sm:flex">
           <Badge>{stats.tasksDoneAll} tasks</Badge>
           <Badge>{stats.habitTicks} habit ticks</Badge>
           <Badge>{stats.phaseTicks} phases</Badge>
@@ -116,7 +116,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
       <div className="mt-1 flex justify-center">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-[230px] w-full max-w-[340px]"
+          className="h-[200px] w-full max-w-[340px] sm:h-[230px]"
           role="img"
           aria-label={`Your tree, ${Math.round(raw * 100)}% grown: ${stats.tasksDoneAll} tasks, ${stats.habitTicks} habit ticks and ${stats.goalsAchieved} goals finished.`}
         >
