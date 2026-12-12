@@ -1,5 +1,5 @@
 import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Search, Target, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
@@ -26,8 +26,12 @@ export function Goals() {
   const { data, isLoading } = useGoals()
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
+  const [prefill, setPrefill] = useState('')
   const [bulkOpen, setBulkOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [quick, setQuick] = useState('')
+  const quickRef = useRef<HTMLInputElement>(null)
+  const quickCreate = useCreateGoal()
   const bulk = useTasksFromGoals()
   const toast = useToast()
   const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
@@ -45,6 +49,24 @@ export function Goals() {
   )
   // A search looks at every goal, not only the ones in the chosen status tab.
   const filtered = searching ? items.filter((goal) => goalMatches(goal, needle)) : inFilter
+
+  // One line, one key: the goal is saved with sane defaults, and the field
+  // keeps the focus so the next goal can be typed straight away.
+  const addQuick = () => {
+    const title = quick.trim()
+    if (!title) return
+    quickCreate.mutate(
+      { title },
+      {
+        onSuccess: () => {
+          setQuick('')
+          toast('Goal added')
+          quickRef.current?.focus()
+        },
+        onError: (error) => toast(error instanceof Error ? error.message : 'Could not add the goal', 'danger'),
+      },
+    )
+  }
 
   return (
     <>
@@ -65,6 +87,40 @@ export function Goals() {
         }
       />
       <PageBody>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            addQuick()
+          }}
+          className="mb-3 flex flex-wrap items-center gap-2"
+        >
+          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-line-strong bg-surface px-3 transition-[border-color,box-shadow] focus-within:border-fg/40 focus-within:ring-[3px] focus-within:ring-fg/8">
+            <Plus className="size-4 shrink-0 text-faint" />
+            <input
+              ref={quickRef}
+              value={quick}
+              onChange={(e) => setQuick(e.target.value)}
+              maxLength={120}
+              placeholder="Quick add: type a goal and press Enter"
+              aria-label="Quick add goal"
+              className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-fg outline-none placeholder:text-faint"
+            />
+          </div>
+          <Button type="submit" variant="primary" loading={quickCreate.isPending} disabled={!quick.trim()}>
+            Add goal
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={!quick.trim()}
+            onClick={() => {
+              setPrefill(quick.trim())
+              setCreating(true)
+            }}
+            title="Add the same goal with a description, date and priority"
+          >
+            Add details
+          </Button>
+        </form>
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-64">
             <Search className="size-4 shrink-0 text-faint" />
@@ -184,7 +240,14 @@ export function Goals() {
           {activeCount} active goal{activeCount === 1 ? '' : 's'} in your workspace. Goals that already have an open task are skipped, so you can press this again later without making duplicates.
         </p>
       </Dialog>
-      <NewGoalDialog open={creating} onClose={() => setCreating(false)} />
+      <NewGoalDialog
+        open={creating}
+        initialTitle={prefill}
+        onClose={() => {
+          setCreating(false)
+          setPrefill('')
+        }}
+      />
     </>
   )
 }
@@ -277,7 +340,7 @@ function StatusPill({ ready, icon, label, title }: { ready: boolean; icon: React
   )
 }
 
-function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function NewGoalDialog({ open, onClose, initialTitle = '' }: { open: boolean; onClose: () => void; initialTitle?: string }) {
   const create = useCreateGoal()
   const toast = useToast()
   const [title, setTitle] = useState('')
@@ -287,6 +350,11 @@ function NewGoalDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const [horizon, setHorizon] = useState('quarter')
   const [targetDate, setTargetDate] = useState('')
   const [successMetric, setSuccessMetric] = useState('')
+
+  // Carry the text typed in the quick add bar into the full form.
+  useEffect(() => {
+    if (open && initialTitle) setTitle(initialTitle)
+  }, [open, initialTitle])
 
   const reset = () => {
     setTitle('')
