@@ -30,13 +30,13 @@ export function Settings() {
         <div className="grid gap-4 lg:grid-cols-2">
           <Card className="p-5">
             <h2 className="text-[13.5px] font-semibold">Account</h2>
-            <div className="mt-3 flex items-center gap-3">
+            <div className="mt-3 flex flex-wrap items-center gap-3">
               {me && <Avatar name={name} src={me.user.picture} size={44} />}
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="truncate text-[14px] font-medium">{name}</p>
                 <p className="truncate text-[12px] text-faint">{me?.user.email ?? 'Local development user'}</p>
               </div>
-              <Badge className="ml-auto" tone="success">
+              <Badge className="ml-auto shrink-0" tone="success">
                 Direct access
               </Badge>
             </div>
@@ -49,12 +49,12 @@ export function Settings() {
             <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
               <KeyRound className="size-4 text-accent" /> AI key
             </h2>
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <div>
+            <div className="mt-3 flex items-start gap-2 sm:items-center sm:gap-3">
+              <div className="min-w-0 flex-1">
                 <p className="text-[13px]">{me?.capabilities.ai ? `A ${provider.label} key is configured.` : 'No key is configured yet.'}</p>
                 <p className="mt-0.5 text-[12px] text-faint">The key stays in the Worker and never reaches this browser.</p>
               </div>
-              <Badge tone={me?.capabilities.ai ? 'success' : 'warning'}>{me?.capabilities.ai ? 'Ready' : 'Not set'}</Badge>
+              <Badge className="shrink-0" tone={me?.capabilities.ai ? 'success' : 'warning'}>{me?.capabilities.ai ? 'Ready' : 'Not set'}</Badge>
             </div>
             {!me?.capabilities.ai && (
               <div className="mt-3 space-y-2 rounded-tile bg-surface-2/70 px-3 py-2.5 text-[12px] leading-relaxed text-muted">
@@ -124,8 +124,8 @@ export function Settings() {
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
               Daily check-in reminders. Browser notifications work while this app or its PWA is installed.
             </p>
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <div>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <div className="min-w-0">
                 <p className="text-[13px]">
                   {notificationsSupported()
                     ? notificationPermission() === 'granted'
@@ -138,6 +138,7 @@ export function Settings() {
               </div>
               <Button
                 size="sm"
+                className="w-full sm:w-auto"
                 variant={notificationPermission() === 'granted' ? 'secondary' : 'primary'}
                 disabled={!notificationsSupported() || notificationPermission() === 'denied'}
                 onClick={async () => {
@@ -152,13 +153,14 @@ export function Settings() {
                 {notificationPermission() === 'granted' ? 'Send test' : 'Enable'}
               </Button>
             </div>
-            <div className="mt-3 flex items-center justify-between gap-3 rounded-tile bg-surface-2/70 px-3 py-2">
+            <div className="mt-3 flex flex-col gap-2 rounded-tile bg-surface-2/70 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <div className="min-w-0">
                 <p className="text-[12.5px] font-medium">Background push</p>
                 <p className="text-[11.5px] text-faint">Reminders when the app is closed. Subscribes this device.</p>
               </div>
               <Button
                 size="sm"
+                className="w-full sm:w-auto"
                 variant={pushOn ? 'secondary' : 'primary'}
                 disabled={!notificationsSupported() || notificationPermission() !== 'granted'}
                 onClick={async () => {
@@ -240,16 +242,16 @@ function DigestForm() {
   const toast = useToast()
   return (
     <div className="mt-3 space-y-3">
-      <div className="flex gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row">
         <input
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="h-9 flex-1 rounded-control border border-line-strong bg-surface px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-accent/30"
+          className="h-9 min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-accent/30"
         />
         <Button
-          size="sm"
+          className="w-full sm:w-auto"
           loading={sendMut.isPending}
           disabled={!email.trim()}
           onClick={() => {
