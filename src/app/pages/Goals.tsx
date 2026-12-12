@@ -94,7 +94,7 @@ export function Goals() {
           }}
           className="mb-3 flex flex-wrap items-center gap-2"
         >
-          <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-control border border-line-strong bg-surface px-3 transition-[border-color,box-shadow] focus-within:border-fg/40 focus-within:ring-[3px] focus-within:ring-fg/8">
+          <div className="flex h-10 w-full items-center gap-2 rounded-control border border-line-strong bg-surface px-3 transition-[border-color,box-shadow] focus-within:border-fg/40 focus-within:ring-[3px] focus-within:ring-fg/8 sm:w-auto sm:flex-1">
             <Plus className="size-4 shrink-0 text-faint" />
             <input
               ref={quickRef}
