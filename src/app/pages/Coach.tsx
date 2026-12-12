@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Compass, KeyRound, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
@@ -36,6 +36,8 @@ export function Coach() {
   const client = useQueryClient()
   const me = useMe()
   const [threadId, setThreadId] = useState<string | null>(currentThreadFromUrl)
+  // The conversation list is a rail on wide screens and a drawer on phones.
+  const [railOpen, setRailOpen] = useState(false)
   const thread = useThread(threadId)
   const [draft, setDraft] = useState(() => new URLSearchParams(window.location.search).get('draft') ?? '')
   const [pending, setPending] = useState<{ content: string; stage: ChatStage } | null>(null)
@@ -157,9 +159,31 @@ export function Coach() {
   return (
     <div className="flex min-h-0 flex-1">
       <ThreadRail activeId={threadId} onSelect={select} onNew={() => select(null)} />
+      {railOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden">
+          <button type="button" aria-label="Close conversations" className="absolute inset-0 bg-fg/30" onClick={() => setRailOpen(false)} />
+          <div className="relative flex h-full w-[280px] max-w-[85%] flex-col bg-bg shadow-dialog">
+            <ThreadRail
+              mobile
+              activeId={threadId}
+              onSelect={(id) => {
+                select(id)
+                setRailOpen(false)
+              }}
+              onNew={() => {
+                select(null)
+                setRailOpen(false)
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-[58px] shrink-0 items-center gap-3 border-b border-line px-4 sm:px-5">
+        <header className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line px-3 sm:gap-3 sm:px-5">
+          <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Conversations" onClick={() => setRailOpen(true)}>
+            <MessageSquare className="size-4" />
+          </Button>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13.5px] font-medium">{thread.data?.thread.title ?? 'New conversation'}</p>
             <p className="truncate text-[11.5px] text-faint">
@@ -359,7 +383,17 @@ function MessageItem({ message }: { message: Message }) {
   )
 }
 
-function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; onSelect: (id: string | null) => void; onNew: () => void }) {
+function ThreadRail({
+  activeId,
+  onSelect,
+  onNew,
+  mobile = false,
+}: {
+  activeId: string | null
+  onSelect: (id: string | null) => void
+  onNew: () => void
+  mobile?: boolean
+}) {
   const { data, isLoading } = useThreads()
   const remove = useDeleteThread()
   const renameThread = useRenameThread()
@@ -373,7 +407,7 @@ function ThreadRail({ activeId, onSelect, onNew }: { activeId: string | null; on
   const searching = query.trim().length > 1
   const list = searching ? (search.data?.items ?? []) : items
   return (
-    <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-bg lg:flex">
+    <aside className={mobile ? 'flex h-full w-full flex-col bg-bg' : 'hidden w-[236px] shrink-0 flex-col border-r border-line bg-bg lg:flex'}>
       <div className="flex h-[58px] items-center gap-2 border-b border-line px-3">
         <p className="flex-1 text-[12.5px] font-semibold">Conversations</p>
         <Button variant="ghost" size="icon-sm" aria-label="New conversation" onClick={onNew}>
