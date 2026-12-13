@@ -7,6 +7,7 @@ import type { Milestone, Period, PlanBucket, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, EmptyState, Input, Progress, Segmented, useToast } from '../components/ui'
 import { useCreateTask, usePlan, useUpdateTask } from '../lib/api'
+import { goalPlan } from '../lib/format'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
 
@@ -43,6 +44,8 @@ export function PlanPage() {
   const buckets = data?.buckets ?? []
   const tasks = buckets.reduce((count, bucket) => count + bucket.tasks.length, 0)
   const milestones = buckets.reduce((count, bucket) => count + bucket.milestones.length, 0)
+  const inPlay = (data?.goals ?? []).filter((goal) => goal.status === 'active' || goal.status === 'paused')
+  const planned = inPlay.filter((goal) => goalPlan(goal).has).length
 
   return (
     <>
@@ -90,21 +93,39 @@ export function PlanPage() {
 
         {!isLoading && buckets.length === 0 && <EmptyState title="Nothing in this range" description="Move to another period, or add a task to a day." />}
 
-        {data && data.goals.length > 0 && (
+        {inPlay.length > 0 && (
           <section className="mt-8">
-            <h2 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-faint">Goals in play</h2>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 className="text-[12px] font-semibold uppercase tracking-[0.08em] text-faint">Goals in play</h2>
+              <p className="text-[11.5px] text-faint">
+                {inPlay.length} goal{inPlay.length === 1 ? '' : 's'} · <span className="font-medium text-success">{planned} with a plan</span> · {inPlay.length - planned} without
+              </p>
+            </div>
             <div className="mt-2.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {data.goals
-                .filter((goal) => goal.status === 'active' || goal.status === 'paused')
-                .map((goal) => (
-                  <Link key={goal.id} to={`/goals/${goal.id}`} className="rounded-tile border border-line bg-surface px-3 py-2.5 transition-colors hover:border-line-strong">
-                    <p className="truncate text-[12.5px] font-medium">{goal.title}</p>
+              {inPlay.map((goal) => {
+                const plan = goalPlan(goal)
+                return (
+                  <Link
+                    key={goal.id}
+                    to={`/goals/${goal.id}`}
+                    className={cx(
+                      'rounded-tile border bg-surface px-3 py-2.5 transition-colors',
+                      plan.has ? 'border-success/40 bg-success-soft/25 hover:border-success/60' : 'border-line hover:border-line-strong',
+                    )}
+                  >
+                    <div className="flex items-center gap-1.5">
+                      <p className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{goal.title}</p>
+                      <span className={cx('shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', plan.has ? 'bg-success-soft text-success' : 'bg-surface-2 text-faint')}>
+                        {plan.has ? `Plan ${plan.done}/${plan.total}` : 'No plan'}
+                      </span>
+                    </div>
                     <div className="mt-1.5 flex items-center gap-2">
                       <Progress value={goal.progress} className="flex-1" />
                       <span className="text-[10.5px] tabular-nums text-faint">{goal.progress}%</span>
                     </div>
                   </Link>
-                ))}
+                )
+              })}
             </div>
           </section>
         )}

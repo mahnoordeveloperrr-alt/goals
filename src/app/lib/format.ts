@@ -1,3 +1,5 @@
+import type { Goal } from '../../shared/types'
+
 export function initials(name: string): string {
   return name
     .split(/\s+/)
@@ -44,6 +46,20 @@ export function clockLabel(minutes: number | null): string {
 }
 
 export const titleCase = (value: string): string => value.charAt(0).toUpperCase() + value.slice(1)
+
+/**
+ * A goal has a plan when work was written for it: roadmap steps, milestones or
+ * tasks. An approved plan writes milestones and tasks, so a goal that only got
+ * tasks still counts as planned. Roadmap steps win because they carry a count.
+ */
+export function goalPlan(goal: Goal): { has: boolean; total: number; done: number } {
+  if (goal.steps.length > 0) {
+    return { has: true, total: goal.steps.length, done: goal.steps.filter((step) => step.done).length }
+  }
+  if (goal.counts.milestones > 0) return { has: true, total: goal.counts.milestones, done: goal.counts.milestonesDone }
+  if (goal.counts.tasks > 0) return { has: true, total: goal.counts.tasks, done: goal.counts.tasksDone }
+  return { has: false, total: 0, done: 0 }
+}
 
 export const CATEGORIES = ['career', 'health', 'finance', 'learning', 'business', 'creative', 'personal', 'relationships'] as const
 export const CATEGORY_TONE: Record<string, string> = {

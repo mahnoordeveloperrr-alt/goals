@@ -7,7 +7,7 @@ import type { Goal, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
-import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, titleCase } from '../lib/format'
+import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, goalPlan, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
 type Filter = 'active' | 'paused' | 'achieved' | 'archived' | 'all'
@@ -262,13 +262,10 @@ function goalMatches(goal: Goal, needle: string): boolean {
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
-  const doneSteps = goal.steps.filter((step) => step.done).length
   const nextStep = goal.steps.find((step) => !step.done)
-  // "Plan" is the roadmap the goal was broken into: roadmap steps first, then
-  // milestones for goals that only got milestones from the coach.
-  const planTotal = goal.steps.length || goal.counts.milestones
-  const planDone = goal.steps.length ? doneSteps : goal.counts.milestonesDone
-  const hasPlan = planTotal > 0
+  // "Plan" is any work written for the goal: roadmap steps, milestones or
+  // tasks. Every approved plan writes at least one of them.
+  const plan = goalPlan(goal)
   const hasTasks = goal.counts.tasks > 0
   const tag = TRACK_TAG[goal.track]
   return (
@@ -298,10 +295,10 @@ function GoalCard({ goal }: { goal: Goal }) {
       <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{goal.description || 'No description yet.'}</p>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <StatusPill
-          ready={hasPlan}
+          ready={plan.has}
           icon={<Route className="size-3" />}
-          label={hasPlan ? `Plan ${planDone}/${planTotal}` : 'No plan yet'}
-          title={hasPlan ? 'This goal has a roadmap or milestones' : 'No roadmap or milestones yet — draft one on the goal page'}
+          label={plan.has ? `Plan ${plan.done}/${plan.total}` : 'No plan yet'}
+          title={plan.has ? 'This goal has roadmap steps, milestones or tasks' : 'No roadmap, milestones or tasks yet — draft one on the goal page'}
         />
         <StatusPill
           ready={hasTasks}
