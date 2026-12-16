@@ -2,11 +2,15 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 
 import type {
   AchievementBoard,
+  AdvancedBoard,
+  BreakdownResult,
   Briefing,
   CheckinStatus,
   GirlBoard,
   GirlPart,
   GirlReading,
+  DecisionResult,
+  FailureReport,
   Goal,
   GoalDetail,
   PhaseBoard,
@@ -22,6 +26,7 @@ import type {
   Plan,
   Profile,
   Proposal,
+  ResourceResult,
   SelfAnalysis,
   Skill,
   SkillBoard,
@@ -29,6 +34,7 @@ import type {
   Task,
   Thread,
   ThreadPage,
+  WeeklyReviewReport,
 } from '../../shared/types'
 
 export class ApiError extends Error {
@@ -70,7 +76,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['advanced'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -196,6 +202,7 @@ export function useSavePhase() {
     onSuccess: (data) => {
       client.setQueryData(['phases'], data)
       void client.invalidateQueries({ queryKey: ['phase'] })
+      void client.invalidateQueries({ queryKey: ['advanced'] })
       // A kept phase is a finished thing, so the tree grows with it too.
       void client.invalidateQueries({ queryKey: ['overview'] })
     },
@@ -426,7 +433,7 @@ export function useCreateHabit() {
       api<{ items: Habit[] }>('/habits', { method: 'POST', json: input }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview'], ['phases'], ['phase']])
+      refresh(client, [['overview'], ['phases'], ['phase'], ['advanced']])
     },
   })
 }
@@ -438,7 +445,7 @@ export function useUpdateHabit() {
       api<{ items: Habit[] }>(`/habits/${id}`, { method: 'PATCH', json: patch }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview'], ['phases'], ['phase']])
+      refresh(client, [['overview'], ['phases'], ['phase'], ['advanced']])
     },
   })
 }
@@ -449,7 +456,7 @@ export function useToggleHabit() {
     mutationFn: ({ id, day }: { id: string; day: string }) => api<{ items: Habit[] }>(`/habits/${id}/toggle`, { method: 'POST', json: { day } }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview'], ['phases'], ['phase']])
+      refresh(client, [['overview'], ['phases'], ['phase'], ['advanced']])
     },
   })
 }
@@ -525,6 +532,95 @@ export function useDecideProposal() {
     mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
       api<{ ok: true; goalId?: string | null }>(`/proposals/${id}/${decision}`, { method: 'POST' }),
     onSuccess: () => refresh(client),
+  })
+}
+
+// --- Advanced intelligence ------------------------------------------------
+
+export const useAdvanced = () => useQuery({ queryKey: ['advanced'], queryFn: () => api<AdvancedBoard>('/advanced') })
+
+export function useBreakdown() {
+  return useMutation({
+    mutationFn: (goalId: string) => api<BreakdownResult>('/advanced/breakdown', { method: 'POST', json: { goalId } }),
+  })
+}
+
+export function useApplyBreakdown() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, steps }: { goalId: string; steps: { title: string; detail: string }[] }) =>
+      api<{ ok: true; added: number; skipped: number }>('/advanced/breakdown/apply', { method: 'POST', json: { goalId, steps } }),
+    onSuccess: () => refresh(client, [['goals'], ['goal'], ['overview'], ['advanced'], ['phases']]),
+  })
+}
+
+export function useFindResources() {
+  return useMutation({
+    mutationFn: (input: { goalId?: string; topic?: string }) => api<ResourceResult>('/advanced/resources', { method: 'POST', json: input }),
+  })
+}
+
+export function useDecision() {
+  return useMutation({
+    mutationFn: (input: { question: string; options: string[]; priorities?: string }) =>
+      api<{ decision: DecisionResult }>('/advanced/decision', { method: 'POST', json: input }),
+  })
+}
+
+export function useApplySchedule() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (moves: { taskId: string; toDate: string }[]) => api<{ ok: true; moved: number }>('/advanced/schedule/apply', { method: 'POST', json: { moves } }),
+    onSuccess: () => refresh(client, [['advanced'], ['overview'], ['plan'], ['timeline'], ['goals'], ['goal']]),
+  })
+}
+
+export function useAddDependency() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { goalId: string; dependsOnGoalId: string; note?: string }) => api<{ ok: true }>('/advanced/dependencies', { method: 'POST', json: input }),
+    onSuccess: () => refresh(client, [['advanced']]),
+  })
+}
+
+export function useRemoveDependency() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<{ ok: true }>(`/advanced/dependencies/${id}`, { method: 'DELETE' }),
+    onSuccess: () => refresh(client, [['advanced']]),
+  })
+}
+
+export function useVerifyItem() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { kind: 'task' | 'milestone'; id: string; evidence: string }) => api<{ ok: true }>('/advanced/verification', { method: 'POST', json: input }),
+    onSuccess: () => refresh(client, [['advanced'], ['goals'], ['goal'], ['overview']]),
+  })
+}
+
+export const useWeeklyReview = () =>
+  useQuery({ queryKey: ['weekly-review'], queryFn: () => api<{ review: WeeklyReviewReport | null }>('/advanced/weekly-review') })
+
+export function useRunWeeklyReview() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ review: WeeklyReviewReport }>('/advanced/weekly-review', { method: 'POST', json: {} }),
+    onSuccess: ({ review }) => {
+      client.setQueryData(['weekly-review'], { review })
+      void client.invalidateQueries({ queryKey: ['advanced'] })
+    },
+  })
+}
+
+export const useFailureAnalysis = () =>
+  useQuery({ queryKey: ['failure-analysis'], queryFn: () => api<{ report: FailureReport | null }>('/advanced/failure-analysis') })
+
+export function useRunFailureAnalysis() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ report: FailureReport }>('/advanced/failure-analysis', { method: 'POST', json: {} }),
+    onSuccess: ({ report }) => client.setQueryData(['failure-analysis'], { report }),
   })
 }
 

@@ -5,6 +5,7 @@
 
 import { addDays, dayKey, startOfWeek, todayKey, weekdayOf } from '../../shared/dates'
 import { PHASE_KEYS } from '../../shared/phase'
+import { SAFETY_RULE } from '../../shared/safety'
 import type { Goal, Habit, Task } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor } from '../ai'
 import type { Env } from '../env'
@@ -160,6 +161,8 @@ export async function loadAccountability(
 // --- Recovery turn --------------------------------------------------------
 
 const RECOVER_SYSTEM = `You are the Accountability agent in Manzil, a goal workspace. The person's routine has broken, she has stopped, or she feels overwhelmed. Your one job is to help her restart today without blame or a backlog.
+
+${SAFETY_RULE}
 
 You receive her workspace context (profile, goals, open tasks, habits), an accountability snapshot, recent conversation, and her new message.
 

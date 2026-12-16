@@ -75,6 +75,8 @@ export interface Milestone {
   dueDate: string | null
   status: WorkStatus
   position: number
+  /** Proof she recorded that the checkpoint is really done. */
+  evidence: string
 }
 
 export interface Task {
@@ -91,6 +93,8 @@ export interface Task {
   estimateMinutes: number | null
   createdAt: number
   completedAt: number | null
+  /** Proof she recorded that the action produced something real. */
+  evidence: string
 }
 
 export interface HabitDay {
@@ -537,6 +541,217 @@ export interface AchievementBoard {
   counts: { goals: number; levels: number; milestones: number; tasks: number; total: number }
   /** The date of the first finished thing, or null when nothing is finished. */
   firstAt: number | null
+}
+
+// --- Advanced intelligence ---------------------------------------------------
+
+export type ProgressStatus = 'ahead' | 'on_track' | 'behind'
+
+/** Actual progress next to where the goal should be by today's date. */
+export interface ProgressItem {
+  goalId: string
+  title: string
+  phase: PhaseKey
+  priority: Priority
+  actual: number
+  expected: number
+  gap: number
+  status: ProgressStatus
+  targetDate: string | null
+  daysLeft: number | null
+  openTasks: number
+}
+
+export interface ProgressSummary {
+  items: ProgressItem[]
+  ahead: number
+  onTrack: number
+  behind: number
+  averageGap: number
+}
+
+/** The one open task that deserves the next block of time, with its reasons. */
+export interface NextAction {
+  task: Task
+  goalId: string | null
+  goalTitle: string
+  goalPhase: PhaseKey | null
+  score: number
+  reasons: string[]
+  blockedBy: string | null
+}
+
+export interface ReminderItem {
+  id: string
+  kind: 'overdue' | 'due' | 'habit' | 'milestone' | 'phase' | 'review'
+  title: string
+  detail: string
+  /** Short time label for the card, for example "Today 18:00". */
+  when: string
+  date: string | null
+  /** HH:MM for timed work today, otherwise null. */
+  time: string | null
+  goalId: string | null
+  taskId: string | null
+}
+
+export interface ScheduleMove {
+  taskId: string
+  title: string
+  goalId: string | null
+  goalTitle: string
+  fromDate: string | null
+  toDate: string
+  estimateMinutes: number | null
+  reason: string
+}
+
+export interface SchedulePlan {
+  overdue: number
+  dueToday: number
+  moves: ScheduleMove[]
+  loadNext7: { day: string; minutes: number }[]
+}
+
+export interface GoalDependency {
+  id: string
+  goalId: string
+  goalTitle: string
+  dependsOnId: string
+  dependsOnTitle: string
+  dependsOnStatus: GoalStatus
+  note: string
+  createdAt: number
+  satisfied: boolean
+}
+
+export interface DependencySuggestion {
+  title: string
+  detail: string
+  advice: string
+  goals: string[]
+}
+
+export interface VerifyItem {
+  id: string
+  kind: 'task' | 'milestone'
+  goalId: string
+  goalTitle: string
+  title: string
+  dueDate: string | null
+  doneAt: number | null
+  priority: Priority | null
+  evidence: string
+}
+
+export interface VerificationBoard {
+  pending: VerifyItem[]
+  verified: VerifyItem[]
+  pendingCount: number
+  verifiedCount: number
+}
+
+export interface WeeklySummary {
+  weekStart: string
+  weekEnd: string
+  prevStart: string
+  prevEnd: string
+  tasksDone: number
+  tasksDonePrev: number
+  habitTicks: number
+  habitTicksPrev: number
+  phasesKept: number
+  phasesKeptPrev: number
+  checkins: number
+  checkinsPrev: number
+  openTasks: number
+  overdue: number
+  goalsMoved: number
+  goalsStalled: number
+  goalsAchieved: number
+}
+
+/** Everything the Advanced page shows without a model call. */
+export interface AdvancedBoard {
+  today: string
+  nextActions: NextAction[]
+  progress: ProgressSummary
+  reminders: ReminderItem[]
+  schedule: SchedulePlan
+  dependencies: GoalDependency[]
+  dependencySuggestions: DependencySuggestion[]
+  verification: VerificationBoard
+  weekly: WeeklySummary
+}
+
+export interface WeeklyReviewReport {
+  generatedAt: number
+  weekStart: string
+  weekEnd: string
+  summary: string
+  wins: string[]
+  misses: string[]
+  nextWeekFocus: string[]
+  suggestions: string[]
+  stats: WeeklySummary
+}
+
+export interface FailureCause {
+  title: string
+  detail: string
+  evidence: string
+  fix: string
+}
+
+export interface FailureReport {
+  generatedAt: number
+  summary: string
+  causes: FailureCause[]
+  basis: { overdueTasks: number; missedHabits: number; missedPhases: number; stalledGoals: number; reschedules: number }
+}
+
+export interface BreakdownStep {
+  title: string
+  detail: string
+}
+
+export interface BreakdownResult {
+  goalId: string
+  goalTitle: string
+  steps: BreakdownStep[]
+}
+
+export interface ResourceItem {
+  title: string
+  url: string
+  snippet: string
+  source: string
+}
+
+export interface ResourceResult {
+  topic: string
+  items: ResourceItem[]
+}
+
+export interface DecisionOption {
+  option: string
+  pros: string[]
+  cons: string[]
+  fit: string
+  cost: string
+  time: string
+}
+
+export interface DecisionResult {
+  question: string
+  options: DecisionOption[]
+  recommendation: string
+  why: string
+  risks: string[]
+  nextStep: string
+  sources: { title: string; url: string }[]
+  confidence: number
+  createdAt: number
 }
 
 /** Server-sent events on POST /api/chat. */

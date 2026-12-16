@@ -96,7 +96,7 @@ tasks.patch('/:id', async (c) => {
   if (!(await ownsGoal(db, owner, goalId))) return c.json({ error: 'goal', message: 'That goal no longer exists.' }, 400)
   await db
     .prepare(
-      `UPDATE tasks SET title = ?, detail = ?, due_date = ?, start_time = ?, status = ?, priority = ?, estimate_minutes = ?, goal_id = ?, milestone_id = ?, completed_at = ?
+      `UPDATE tasks SET title = ?, detail = ?, due_date = ?, start_time = ?, status = ?, priority = ?, estimate_minutes = ?, goal_id = ?, milestone_id = ?, completed_at = ?, evidence = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
@@ -110,6 +110,7 @@ tasks.patch('/:id', async (c) => {
       goalId,
       input.milestoneId === undefined ? (existing.milestone_id as string | null) : text(input.milestoneId, 64) || null,
       nextStatus === 'done' ? (existing.completed_at as number | null) ?? now() : null,
+      input.evidence === undefined ? String(existing.evidence ?? '') : longText(input.evidence, 600),
       owner,
       taskId,
     )

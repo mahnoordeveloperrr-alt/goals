@@ -4,11 +4,16 @@
 // work and the accountability snapshot, in its own call under Manzil Core.
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
+import { SAFETY_RULE } from '../../shared/safety'
 import type { AnalysisItem, BlockerItem, GoalLink, SelfAnalysis } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
 
-const SYSTEM = `You are the Progress Analyst in Manzil, a goal-planning workspace. You receive everything the workspace knows about one person: their own written context, remembered facts, their goals with progress, their tasks (done, open, overdue), habit consistency, check-in history, an accountability snapshot (last activity, weekly consistency, missed days, goals with no movement), and recent things they wrote.
+const SYSTEM = `You are the Progress Analyst in Manzil, a goal-planning workspace.
+
+${SAFETY_RULE}
+
+You receive everything the workspace knows about one person: their own written context, remembered facts, their goals with progress, their tasks (done, open, overdue), habit consistency, check-in history, an accountability snapshot (last activity, weekly consistency, missed days, goals with no movement), and recent things they wrote.
 
 Tell them three things, and use the accountability snapshot to point to the next adjustment when consistency is low or a goal has not moved:
 

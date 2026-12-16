@@ -5,6 +5,7 @@ import { authMode, requireUser } from './auth'
 import { errorText, requireDb, schemaProblems } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
+import { advanced } from './routes/advanced'
 import { assistant } from './routes/assistant'
 import { selfAnalysis } from './routes/analysis'
 import { skills } from './routes/skills'
@@ -63,6 +64,7 @@ api.route('/skills', skills)
 api.route('/girl', girl)
 api.route('/phases', phases)
 api.route('/assistant', assistant)
+api.route('/advanced', advanced)
 api.route('/threads', threads)
 api.route('/chat', chat)
 api.route('/checkins', checkins)

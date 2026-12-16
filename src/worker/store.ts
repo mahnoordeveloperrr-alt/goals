@@ -128,6 +128,7 @@ export function mapMilestone(row: Row): Milestone {
     dueDate: nullableStr(row.due_date),
     status: str(row.status, 'todo') as Milestone['status'],
     position: num(row.position),
+    evidence: str(row.evidence),
   }
 }
 
@@ -145,6 +146,7 @@ export function mapTask(row: Row): Task {
     estimateMinutes: nullableNum(row.estimate_minutes),
     createdAt: num(row.created_at),
     completedAt: nullableNum(row.completed_at),
+    evidence: str(row.evidence),
   }
 }
 
@@ -484,10 +486,31 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
 
 /** The Strategist's view: goals with their dates and recent progress, no chat. */
 export async function buildPlanningContext(db: D1Database, owner: string): Promise<string> {
-  const [goals, habits] = await Promise.all([listGoals(db, owner), listHabits(db, owner)])
+  const [goals, habits, depRows] = await Promise.all([
+    listGoals(db, owner),
+    listHabits(db, owner),
+    db
+      .prepare(
+        `SELECT g.title AS goal_title, p.title AS depends_on_title
+         FROM goal_dependencies d
+         JOIN goals g ON g.id = d.goal_id AND g.owner_sub = d.owner_sub
+         JOIN goals p ON p.id = d.depends_on_goal_id AND p.owner_sub = d.owner_sub
+         WHERE d.owner_sub = ? ORDER BY d.created_at ASC LIMIT 40`,
+      )
+      .bind(owner)
+      .all(),
+  ])
   const today = todayKey()
   if (!goals.length) return `Today is ${today}. The person has no goals in the workspace yet.`
   const lines = [`Today is ${today}.`]
+  const deps = (depRows.results as Row[])
+    .map((row) => {
+      const goal = str(row.goal_title)
+      const needs = str(row.depends_on_title)
+      return goal && needs ? `${needs} must be achieved before ${goal}` : ''
+    })
+    .filter(Boolean)
+  if (deps.length) lines.push(`Goal dependencies recorded by the person:\n${deps.map((line) => `- ${line}`).join('\n')}`)
   if (habits.length) {
     lines.push(
       `Committed habits (already take daily time, plan around them):\n${habits

@@ -130,9 +130,127 @@ async function wikipedia(query: string, limit: number): Promise<SearchResult[]> 
   }
 }
 
-async function searchWeb(query: string, limit: number): Promise<SearchResult[]> {
-  const results = await duckDuckGo(query, limit)
-  return results.length ? results : wikipedia(query, Math.min(limit, 4))
+async function githubRepos(query: string, limit: number): Promise<SearchResult[]> {
+  try {
+    const params = new URLSearchParams({ q: query, sort: 'stars', order: 'desc', per_page: String(limit) })
+    const response = await fetch(`https://api.github.com/search/repositories?${params}`, {
+      headers: { 'user-agent': UA, accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) return []
+    const body = (await response.json()) as {
+      items?: { full_name?: string; html_url?: string; description?: string | null; stargazers_count?: number; language?: string | null }[]
+    }
+    return (body.items ?? [])
+      .map((item) => {
+        const name = String(item.full_name ?? '').trim()
+        const url = String(item.html_url ?? '').trim()
+        if (!name || !url) return null
+        const description = String(item.description ?? '').replace(/\s+/g, ' ').trim()
+        const bits = [description, item.language ? String(item.language) : '', item.stargazers_count ? `${item.stargazers_count} stars` : ''].filter(Boolean)
+        return { title: `${name}${description ? ` — ${description}` : ''}`.slice(0, 140), url, snippet: bits.join(' · ').slice(0, 240) }
+      })
+      .filter((item): item is SearchResult => Boolean(item))
+      .slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+function jsonFragment(raw: string): string {
+  try {
+    return decode(String(JSON.parse(`"${raw}"`)))
+  } catch {
+    return decode(raw)
+  }
+}
+
+/** YouTube results are read from the page's first videoRenderer blocks. Real links only. */
+async function youtubeVideos(query: string, limit: number): Promise<SearchResult[]> {
+  try {
+    const response = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`, {
+      headers: { 'user-agent': UA, accept: 'text/html', 'accept-language': 'en-US,en;q=0.9' },
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) return []
+    const html = await response.text()
+    const results: SearchResult[] = []
+    const seen = new Set<string>()
+    for (const block of html.split('"videoRenderer":{').slice(1)) {
+      if (results.length >= limit) break
+      const videoId = block.match(/^"videoId":"([\w-]{6,20})"/)?.[1]
+      if (!videoId) continue
+      const rawTitle = block.match(/"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/)?.[1]
+      if (!rawTitle) continue
+      const channel = block.match(/"ownerText":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/)?.[1]
+      const title = jsonFragment(rawTitle).trim().slice(0, 140)
+      const url = `https://www.youtube.com/watch?v=${videoId}`
+      if (!title || seen.has(url)) continue
+      seen.add(url)
+      results.push({ title, url, snippet: `Video tutorial${channel ? ` · ${jsonFragment(channel)}` : ''} · YouTube`.slice(0, 240) })
+    }
+    return results
+  } catch {
+    return []
+  }
+}
+
+async function openLibrary(query: string, limit: number): Promise<SearchResult[]> {
+  try {
+    const params = new URLSearchParams({ q: query, limit: String(limit), fields: 'title,author_name,key,first_publish_year' })
+    const response = await fetch(`https://openlibrary.org/search.json?${params}`, {
+      headers: { 'user-agent': UA, accept: 'application/json' },
+      signal: AbortSignal.timeout(8_000),
+    })
+    if (!response.ok) return []
+    const body = (await response.json()) as {
+      docs?: { title?: string; author_name?: string[]; key?: string; first_publish_year?: number }[]
+    }
+    return (body.docs ?? [])
+      .map((doc) => {
+        const title = String(doc.title ?? '').trim()
+        const key = String(doc.key ?? '').trim()
+        if (!title || !key.startsWith('/')) return null
+        const author = (doc.author_name ?? []).filter(Boolean)[0] ?? ''
+        return {
+          title: `${title}${author ? ` — ${author}` : ''}`.slice(0, 140),
+          url: `https://openlibrary.org${key}`,
+          snippet: `Book${doc.first_publish_year ? ` · first published ${doc.first_publish_year}` : ''}${author ? ` · ${author}` : ''} · Open Library`.slice(0, 240),
+        }
+      })
+      .filter((item): item is SearchResult => Boolean(item))
+      .slice(0, limit)
+  } catch {
+    return []
+  }
+}
+
+function fallbackKeywords(query: string): string {
+  const cleaned = query
+    .replace(/\b(learn|learning|study|best|free|top|good|find|how\s+to|resources?|courses?)\b/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+  return cleaned || query.slice(0, 120)
+}
+
+/** When DuckDuckGo blocks a request, gather real links from public learning sources. */
+async function fallbackResources(query: string, limit: number): Promise<SearchResult[]> {
+  const keywords = fallbackKeywords(query)
+  const [videos, repos, wiki, books] = await Promise.all([
+    youtubeVideos(`${keywords} tutorial`, 3),
+    githubRepos(keywords, 3),
+    wikipedia(keywords, 2),
+    openLibrary(keywords, 2),
+  ])
+  const merged: SearchResult[] = []
+  const seen = new Set<string>()
+  for (const result of [...videos, ...repos, ...wiki, ...books]) {
+    if (seen.has(result.url) || merged.length >= limit) continue
+    seen.add(result.url)
+    merged.push(result)
+  }
+  return merged
 }
 
 /** Read the start of a result page so the agent sees real text, not only a snippet. */
@@ -171,17 +289,12 @@ function queryFrom(text: string): string {
     .slice(0, 200)
 }
 
-/**
- * One short prompt block with real results and page excerpts, or '' when the
- * turn does not need the web or the search came back empty. The block tells the
- * model to treat the text as data and never invent a link.
- */
-export async function researchFor(text: string, limit = 5): Promise<string> {
-  if (!shouldResearch(text)) return ''
-  const base = queryFrom(text)
-  if (!base) return ''
-  const queries = [base, `${base} documentation tutorial`, `${base} best free resources`].slice(0, 3).map((query) => query.slice(0, 210))
-  const batches = await Promise.all(queries.map((query) => searchWeb(query, 4)))
+/** Search the web for a topic and return merged, real results only. */
+export async function searchResults(base: string, limit = 5): Promise<SearchResult[]> {
+  const clean = base.replace(/\s+/g, ' ').trim().slice(0, 180)
+  if (!clean) return []
+  const queries = [clean, `${clean} documentation tutorial`, `${clean} best free resources`].slice(0, 3).map((query) => query.slice(0, 210))
+  const batches = await Promise.all(queries.map((query) => duckDuckGo(query, 4)))
   const merged: SearchResult[] = []
   const seen = new Set<string>()
   for (const batch of batches) {
@@ -191,6 +304,21 @@ export async function researchFor(text: string, limit = 5): Promise<string> {
       merged.push(result)
     }
   }
+  if (merged.length < Math.min(limit, 5)) {
+    for (const result of await fallbackResources(clean, limit)) {
+      if (seen.has(result.url) || merged.length >= limit) continue
+      seen.add(result.url)
+      merged.push(result)
+    }
+  }
+  return merged
+}
+
+/** One prompt block with real results and page excerpts for any topic, no intent check. */
+export async function researchBlock(text: string, limit = 5): Promise<string> {
+  const base = queryFrom(text)
+  if (!base) return ''
+  const merged = await searchResults(base, limit)
   if (!merged.length) return ''
 
   const excerpts = (
@@ -212,4 +340,14 @@ export async function researchFor(text: string, limit = 5): Promise<string> {
   ]
     .filter(Boolean)
     .join('\n')
+}
+
+/**
+ * One short prompt block with real results and page excerpts, or '' when the
+ * turn does not need the web or the search came back empty. The block tells the
+ * model to treat the text as data and never invent a link.
+ */
+export async function researchFor(text: string, limit = 5): Promise<string> {
+  if (!shouldResearch(text)) return ''
+  return researchBlock(text, limit)
 }

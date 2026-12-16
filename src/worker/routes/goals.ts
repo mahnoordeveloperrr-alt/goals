@@ -354,13 +354,14 @@ goals.patch('/:id/milestones/:milestoneId', async (c) => {
   const previousDoneAt = typeof existing.done_at === 'number' ? existing.done_at : null
   const doneAt = status === 'done' ? (String(existing.status) === 'done' && previousDoneAt ? previousDoneAt : now()) : null
   await db
-    .prepare(`UPDATE milestones SET title = ?, detail = ?, due_date = ?, status = ?, done_at = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE milestones SET title = ?, detail = ?, due_date = ?, status = ?, done_at = ?, evidence = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 160) || String(existing.title),
       input.detail === undefined ? String(existing.detail) : longText(input.detail, 600),
       input.dueDate === undefined ? (existing.due_date as string | null) : dayOrNull(input.dueDate),
       status,
       doneAt,
+      input.evidence === undefined ? String(existing.evidence ?? '') : longText(input.evidence, 600),
       owner,
       milestoneId,
     )

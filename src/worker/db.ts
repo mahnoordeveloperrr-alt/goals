@@ -227,6 +227,35 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS mood_pins_owner ON mood_pins(owner_sub, created_at)`,
+  // Goal dependencies: one goal waits for another to be achieved first.
+  `CREATE TABLE IF NOT EXISTS goal_dependencies (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    depends_on_goal_id TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS goal_dependencies_pair ON goal_dependencies(owner_sub, goal_id, depends_on_goal_id)`,
+  // Saved advanced reports: one row per kind (weekly, failure) for the latest read.
+  `CREATE TABLE IF NOT EXISTS advanced_reports (
+    owner_sub TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL,
+    for_day TEXT NOT NULL DEFAULT '',
+    generated_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, kind)
+  )`,
+  // Every task date moved by dynamic scheduling, for the failure record.
+  `CREATE TABLE IF NOT EXISTS task_moves (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    from_date TEXT,
+    to_date TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS task_moves_owner ON task_moves(owner_sub, created_at DESC)`,
 ]
 
 /**
@@ -249,6 +278,9 @@ const MIGRATIONS = [
   // Which of the six phases owns a goal or habit. Empty means infer from its words.
   `ALTER TABLE goals ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE habits ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
+  // Proof attached to a finished task or milestone when it needs verification.
+  `ALTER TABLE tasks ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE milestones ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()
