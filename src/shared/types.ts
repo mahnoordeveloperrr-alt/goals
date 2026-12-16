@@ -435,9 +435,11 @@ export interface Nudge {
   kind: NudgeKind
   title: string
   detail: string
+  /** The goal this nudge moves, when it names one she has recorded. */
+  goalId?: string | null
 }
 
-/** The day's short briefing: what she is forgetting, and what to practise before it is needed. */
+/** The day's short briefing: today's next step for her goals, what she is forgetting, and what to practise. */
 export interface Briefing {
   greeting: string
   nudges: Nudge[]

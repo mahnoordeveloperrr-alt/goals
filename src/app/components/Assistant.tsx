@@ -1,5 +1,6 @@
-import { Bell, Bot, ChevronDown, Dumbbell, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Bell, Bot, ChevronDown, Dumbbell, Sparkles } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import type { Briefing, NudgeKind } from '../../shared/types'
 import { cx } from '../lib/cx'
@@ -20,6 +21,11 @@ function NudgeList({ title, kind, items }: { title: string; kind: NudgeKind; ite
           <li key={`${nudge.title}-${index}`} className="border-t border-line pt-2 first:border-0 first:pt-0">
             <p className="text-[13px] font-semibold leading-snug">{nudge.title}</p>
             {nudge.detail && <p className="mt-0.5 text-[12.5px] leading-relaxed text-muted">{nudge.detail}</p>}
+            {nudge.goalId && (
+              <Link to={`/goals/${nudge.goalId}`} className="mt-1 inline-flex items-center gap-1 text-[11.5px] font-medium text-accent hover:underline">
+                Open goal <ArrowUpRight className="size-3" />
+              </Link>
+            )}
           </li>
         ))}
       </ol>
@@ -54,7 +60,7 @@ export function AssistantCard({
             <Bot className="size-4 text-accent" /> My assistant
           </h2>
           <p className="mt-1 text-[11.5px] text-faint">
-            One briefing a day: what you are forgetting, and what to practise before you need it.
+            One briefing a day: today's next step for your goals, what you are forgetting, and what to practise.
           </p>
         </div>
         <div className="flex items-center gap-2">

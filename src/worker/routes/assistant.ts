@@ -13,7 +13,7 @@ import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
 import { now } from '../db'
 import type { AppContext } from '../env'
-import { getProfile, listGoals, listHabits, listTasks } from '../store'
+import { getProfile, listGoals, listHabits, listMilestones, listTasks } from '../store'
 
 export const assistant = new Hono<AppContext>()
 
@@ -45,11 +45,12 @@ assistant.post('/', async (c) => {
   }
 
   const today = todayKey()
-  const [profile, tasks, goals, habits, phaseRows, girlNotes] = await Promise.all([
+  const [profile, tasks, goals, habits, milestones, phaseRows, girlNotes] = await Promise.all([
     getProfile(db, owner),
     listTasks(db, owner, { limit: 500 }),
     listGoals(db, owner, false),
     listHabits(db, owner),
+    listMilestones(db, owner),
     db
       .prepare(`SELECT day, phase, note, done_at FROM phase_logs WHERE owner_sub = ? AND day >= ?`)
       .bind(owner, addDays(today, -3))
@@ -109,25 +110,34 @@ assistant.post('/', async (c) => {
       : 'HABITS: none tracked.',
   )
 
-  const active = goals.filter((goal) => goal.status !== 'achieved')
-  lines.push(
-    active.length
-      ? `ACTIVE GOALS:\n${active
-          .slice(0, 10)
-          .map((goal) => {
-            const next = goal.steps.filter((step) => !step.done).slice(0, 2).map((step) => step.title)
-            const nextText = next.length ? ` | next levels: ${next.join('; ')}` : ''
-            return `- ${goal.title} | ${goal.status} | ${goal.progress}%${nextText}`
-          })
-          .join('\n')}`
-      : 'ACTIVE GOALS: none.',
-  )
+  const active = goals.filter((goal) => goal.status === 'active')
+  const openTasks = open.slice()
+  const nextMilestone = (goalId: string) =>
+    milestones
+      .filter((milestone) => milestone.goalId === goalId && milestone.status !== 'done')
+      .sort((a, b) => (a.dueDate ?? '9999-12-31').localeCompare(b.dueDate ?? '9999-12-31'))[0]
+  const goalLine = (goal: (typeof active)[number]) => {
+    const step = goal.steps.find((entry) => !entry.done)
+    const milestone = nextMilestone(goal.id)
+    const task = openTasks.find((entry) => entry.goalId === goal.id)
+    const openCount = goal.counts.tasks - goal.counts.tasksDone
+    const next = [
+      step ? `next step: ${step.title}` : '',
+      milestone ? `next milestone: ${milestone.title}${milestone.dueDate ? ` (due ${milestone.dueDate})` : ''}` : '',
+      task ? `oldest open task: ${task.title}${task.dueDate ? ` (due ${task.dueDate})` : ''}` : '',
+    ].filter(Boolean)
+    return `- ${goal.title} | ${goal.priority} | ${goal.progress}% | ${openCount} open task${openCount === 1 ? '' : 's'}${next.length ? ` | ${next.join(' | ')}` : ' | no next action recorded'}`
+  }
+  lines.push(active.length ? `HER ACTIVE GOALS, IN PRIORITY ORDER:\n${active.slice(0, 12).map(goalLine).join('\n')}` : 'HER ACTIVE GOALS: none.')
 
   const notes = (girlNotes.results as Row[]).map((row) => `- [${String(row.part ?? '')}] ${String(row.body ?? '')}`)
   if (notes.length) lines.push(`THE GIRL SHE WANTS TO BECOME, IN HER OWN LINES:\n${notes.join('\n')}`)
 
   try {
-    const draft = await writeBriefing(c.env, { context: lines.join('\n\n') })
+    const draft = await writeBriefing(c.env, {
+      context: lines.join('\n\n'),
+      goals: active.map((goal) => ({ id: goal.id, title: goal.title })),
+    })
     const briefing: Briefing = { ...draft, forDay: today, generatedAt: now() }
     await db
       .prepare(

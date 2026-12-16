@@ -50,6 +50,32 @@ function focusGoals(goals: Goal[], all = false): Goal[] {
   return sorted.slice(0, all ? MAX_ALL_GOALS : MAX_REVIEW_GOALS)
 }
 
+// "Re-plan with the agents" on a goal page sends this sentence. It is a request
+// about ONE goal and must never turn into a review of every goal she has.
+const ADJUST_GOAL = /^I want to adjust this goal:\s*"([^"]+)"/i
+const adjustGoalTitle = (text: string): string | null => text.match(ADJUST_GOAL)?.[1]?.trim() || null
+
+function matchGoal(goals: Goal[], title: string): Goal | null {
+  const wanted = title.trim().toLowerCase()
+  return (
+    goals.find((goal) => goal.title.trim().toLowerCase() === wanted) ??
+    goals.find((goal) => {
+      const name = goal.title.trim().toLowerCase()
+      return name.includes(wanted) || wanted.includes(name)
+    }) ??
+    null
+  )
+}
+
+function adjustBlock(goal: Goal): string {
+  const open = goal.counts.tasks - goal.counts.tasksDone
+  return [
+    `THE PERSON IS RE-PLANNING ONE EXISTING GOAL ONLY: "${goal.title}" (${goal.priority}, ${goal.progress}% done, ${open} open task${open === 1 ? '' : 's'}).`,
+    'Write the brief for this goal only. Whatever they want changed, change it for this goal. Do not review, rename, replace or plan any other goal in the workspace, and do not create a new goal.',
+    `Keep the goal's own title "${goal.title}" exactly as written. Put unknown details into assumptions, not questions.`,
+  ].join('\n')
+}
+
 function reviewBlock(goals: Goal[], bulkTasks = false): string {
   const rows = goals.map((goal, index) => {
     const open = goal.counts.tasks - goal.counts.tasksDone
@@ -200,14 +226,20 @@ chat.post('/', async (c) => {
     .bind(userMessageId, owner, threadId, textOnly, userAt)
     .run()
 
-  const bulkTasks = !checkin && isAllGoalsTaskRequest(textOnly)
-  const reviewGoals = !checkin && (bulkTasks || isGoalsReview(textOnly)) ? focusGoals(await listGoals(db, owner, false), bulkTasks) : []
+  const adjustTitle = !checkin ? adjustGoalTitle(textOnly) : null
+  const bulkTasks = !checkin && !adjustTitle && isAllGoalsTaskRequest(textOnly)
+  const wantsGoals = !checkin && (Boolean(adjustTitle) || bulkTasks || isGoalsReview(textOnly))
+  const candidates = wantsGoals ? await listGoals(db, owner, false) : []
+  const adjustGoal = adjustTitle ? matchGoal(candidates, adjustTitle) : null
+  const reviewGoals = adjustGoal ? [adjustGoal] : wantsGoals ? focusGoals(candidates, bulkTasks) : []
   const reviewMemories = reviewGoals.length ? await listMemories(db, owner) : []
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
-    : reviewGoals.length
-      ? `${enriched}\n\n${reviewBlock(reviewGoals, bulkTasks && reviewGoals.length > 1)}`
-      : enriched
+    : adjustGoal
+      ? `${enriched}\n\n${adjustBlock(adjustGoal)}`
+      : reviewGoals.length
+        ? `${enriched}\n\n${reviewBlock(reviewGoals, bulkTasks && reviewGoals.length > 1)}`
+        : enriched
   const usage = { used: used + 1, limit: DAILY_MESSAGE_LIMIT, resetsAt: dayRange().end }
   inflight.set(owner, Date.now())
 

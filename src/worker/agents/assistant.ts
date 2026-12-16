@@ -1,7 +1,8 @@
-// Her personal assistant: one short briefing a day. It reads the phases she
-// keeps, the tasks she owes, the habits she is dropping, her goals and her own
-// lines about the girl she wants to become, then says what she is forgetting
-// and what to practise before it is needed. It never adds work of its own.
+// Her personal agent: one short briefing a day. It reads her phases, the tasks
+// she owes, the habits she is dropping, her goals with their next recorded
+// action, and her own lines about the girl she wants to become, then says the
+// smallest step that moves a goal today, what she is forgetting, and what to
+// practise before it is needed. It never adds work of its own.
 
 import type { Briefing, Nudge, NudgeKind } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
@@ -10,28 +11,32 @@ import type { Env } from '../env'
 const MAX_TOKENS = 1_400
 const KINDS: readonly NudgeKind[] = ['reminder', 'practice']
 
-const SYSTEM = `You are her personal assistant inside Manzil, a goal-planning workspace. Her day runs on six phases: deen, career and earning, personality (communication and English), out-of-the-box skills (tennis, football, something new), health (exercise, food, sleep) and grooming (beauty, dressing).
+const SYSTEM = `You are her personal agent inside Manzil, a goal-planning workspace. Your one job is to take her to her goals, one small step a day. Her day also runs on six phases: deen, career and earning, personality (communication and English), out-of-the-box skills (tennis, football, something new), health (exercise, food, sleep) and grooming (beauty, dressing).
 
-You receive today's date, her six phases for today with whether she ticked them and the one line she wrote, her tasks (overdue, due today, due in the next three days), her habits and where they broke, her active goals with their next milestones, and the lines she wrote about the girl she wants to become.
+You receive today's date, her own lines about herself, her six phases for today and the last three days, her tasks (overdue, due today, due in the next three days, finished lately), her habits and where they broke, her active goals in priority order — each with the next action already recorded for it (next open roadmap step, next milestone, oldest open task) — and the lines she wrote about the girl she wants to become.
 
-Write a short briefing, like an assistant who knows her week:
+Write a short briefing, like a personal agent who knows her goals and her week:
 
 1. greeting — one sentence, second person, plain and warm. No praise and no lecture.
-2. nudges — 3 to 5 items in her own language. Each item has a kind:
-   - "reminder": something she is forgetting right now. An overdue task, a phase she has not ticked today that she usually keeps, a habit missed two days running, a goal with nothing scheduled. Name the exact task, phase or habit from the data.
-   - "practice": what to practise or prepare BEFORE it is needed. A task due in the next three days that needs a skill or a draft, a goal's next milestone, one of her own "want" lines that needs a small daily rep. Say what to practise and for which upcoming thing.
+2. nudges — 3 to 5 items in her own language. Every item names the exact thing from the data (goal title, roadmap step, milestone, task, habit or phase). Each item has a kind:
+   - "reminder": something she is forgetting right now. An overdue task, a phase she has not ticked today that she usually keeps, a habit missed two days running, a goal that has not moved.
+   - "practice": what to do or practise TODAY toward a goal before it is needed. Pick an active goal and its recorded next action (the next step, milestone or task given with it) and say the smallest concrete thing she can start today that moves that goal. Say which goal it moves.
+   - "goalTitle": for every nudge that moves a goal, copy that goal's exact title from the data. Use "" when the nudge is only about a habit or a phase.
 
 Rules:
-- Use only the data given. Never invent a task, deadline, person, number, client or fact.
-- Every nudge names the thing from the data. No generic advice like "stay consistent" or "work harder".
-- Reminders are about what is already hers. Practice is about the next three days, not next month.
-- No money talk, no follower talk, no scores, no scolding.
+- At least TWO nudges must be goal actions that name a specific active goal by its exact title and one of its recorded next actions. A goal action names something she can start today, not a description of the goal.
+- Order by what matters most: overdue tasks first, then critical or high goals with 0% progress, then habits missed two days running, then the next goals in priority order.
+- At most ONE nudge about phases. Never repeat the same phase complaint in different words. When all six phases are open, mention at most one of them — her goals matter more.
+- At most ONE nudge about habits; name the exact habit from the data.
+- Use only the data given. Never invent a task, deadline, person, number, client, step or fact.
+- Her dated tasks may all start in the future (for example 2027-01-01). That is her own scheduling: do not complain about it and do not move dates — use each goal's recorded next action as today's step.
+- No generic advice like "stay consistent" or "work harder". No money talk, no follower talk, no scores, no scolding.
 - title: at most eight words, a clear action. detail: one or two short sentences.
 - If one kind has no support in the data, return fewer items of that kind. Never pad.
 - Write greeting, every title and every detail in Roman Urdu in Latin letters. She writes Roman Urdu, so the briefing is Roman Urdu. Never use Urdu or Arabic script, and do not switch to English.
 
 Return only this JSON object, no prose and no code fences:
-{"greeting":"","nudges":[{"kind":"reminder"|"practice","title":"","detail":""}]}`
+{"greeting":"","nudges":[{"kind":"reminder"|"practice","title":"","detail":"","goalTitle":""}]}`
 
 const s = (value: unknown, max: number): string => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
@@ -55,12 +60,15 @@ function readObject(text: string): Record<string, unknown> {
   }
 }
 
+type RawNudge = { kind: NudgeKind; title: string; detail: string; goalTitle: string }
+type RawDraft = { greeting: string; nudges: RawNudge[] }
+
 export type BriefingDraft = Pick<Briefing, 'greeting' | 'nudges'>
 
-function parse(raw: Record<string, unknown>): BriefingDraft {
+function parse(raw: Record<string, unknown>): RawDraft {
   const greeting = s(raw.greeting, 320)
   if (!greeting) throw new AiError('malformed', 'The briefing came back empty. Try again.', 502)
-  const nudges: Nudge[] = []
+  const nudges: RawNudge[] = []
   if (Array.isArray(raw.nudges)) {
     for (const item of raw.nudges) {
       if (!item || typeof item !== 'object') continue
@@ -68,15 +76,32 @@ function parse(raw: Record<string, unknown>): BriefingDraft {
       const title = s(row.title, 80)
       if (!title) continue
       const kind = s(row.kind, 12) === 'practice' ? 'practice' : 'reminder'
-      nudges.push({ kind: KINDS.includes(kind) ? kind : 'reminder', title, detail: s(row.detail, 300) })
+      nudges.push({
+        kind: KINDS.includes(kind) ? kind : 'reminder',
+        title,
+        detail: s(row.detail, 300),
+        goalTitle: s(row.goalTitle, 120),
+      })
       if (nudges.length === 5) break
     }
   }
   return { greeting, nudges }
 }
 
+/** Tie each nudge to the goal it names, so the card can open that goal. */
+function linkGoals(raw: RawDraft, goals: { id: string; title: string }[]): BriefingDraft {
+  const byTitle = new Map(goals.map((goal) => [goal.title.trim().toLowerCase(), goal.id]))
+  const nudges: Nudge[] = raw.nudges.map(({ kind, title, detail, goalTitle }) => ({
+    kind,
+    title,
+    detail,
+    goalId: byTitle.get(goalTitle.trim().toLowerCase()) ?? null,
+  }))
+  return { greeting: raw.greeting, nudges }
+}
+
 /** One structured call, with the fallback model when the configured one is unavailable. */
-export async function writeBriefing(env: Env, input: { context: string }): Promise<BriefingDraft> {
+export async function writeBriefing(env: Env, input: { context: string; goals: { id: string; title: string }[] }): Promise<BriefingDraft> {
   const base: ChatMessage[] = [
     { role: 'system', content: SYSTEM },
     { role: 'user', content: `${input.context}\n\nReturn the JSON object now.` },
@@ -105,7 +130,7 @@ export async function writeBriefing(env: Env, input: { context: string }): Promi
     }
   }
   try {
-    return parse(readObject(raw))
+    return linkGoals(parse(readObject(raw)), input.goals)
   } catch (error) {
     if (!(error instanceof AiError) || error.code !== 'malformed') throw error
     const retry = await generateText(env, {
@@ -119,6 +144,6 @@ export async function writeBriefing(env: Env, input: { context: string }): Promi
       effort: 'medium',
       temperature: 0,
     })
-    return parse(readObject(retry))
+    return linkGoals(parse(readObject(retry)), input.goals)
   }
 }
