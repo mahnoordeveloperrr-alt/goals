@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { shortDate, todayKey } from '../../shared/dates'
+import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Goal, GoalStep, Milestone, Task } from '../../shared/types'
 import { PageBody } from '../components/Shell'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, Textarea, useToast } from '../components/ui'
@@ -74,6 +75,26 @@ export function GoalDetail() {
         <div className="mt-3 rounded-card bg-surface p-5 shadow-card">
           <div className="flex flex-wrap items-center gap-2">
             <span className={cx('rounded-[7px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]', CATEGORY_TONE[goal.category] ?? CATEGORY_TONE.personal)}>{goal.category}</span>
+            <Select
+              aria-label="Goal phase"
+              title="The phase this goal belongs to"
+              className="h-7 w-auto pl-2 pr-7 text-[11.5px]"
+              value={goal.phase}
+              onChange={(e) => {
+                const phase = phaseOrEmpty(e.target.value)
+                if (!phase) return
+                updateGoal.mutate(
+                  { id: goal.id, patch: { phase } },
+                  { onSuccess: () => toast(`Phase set to ${PHASE_META[phase].label}`), onError: () => toast('Could not change the phase', 'danger') },
+                )
+              }}
+            >
+              {PHASE_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {PHASE_META[key].label}
+                </option>
+              ))}
+            </Select>
             <span className="flex items-center gap-1.5">
               <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
               <Select

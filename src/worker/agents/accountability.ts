@@ -4,6 +4,7 @@
 // quiet, and the smallest recorded step that starts it again.
 
 import { addDays, dayKey, startOfWeek, todayKey, weekdayOf } from '../../shared/dates'
+import { PHASE_KEYS } from '../../shared/phase'
 import type { Goal, Habit, Task } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor } from '../ai'
 import type { Env } from '../env'
@@ -66,6 +67,7 @@ export async function loadAccountability(
       const openTask = open.find((task) => task.goalId === goal.id)
       return {
         title: goal.title,
+        phase: goal.phase,
         priority: goal.priority,
         idleDays,
         nextAction: step?.title ?? openTask?.title ?? 'no next action recorded',
@@ -82,7 +84,7 @@ export async function loadAccountability(
     const twoDaysAgo = habit.last7[4]?.done ?? false
     const doneToday = habit.last7[6]?.done ?? false
     const dueToday = habit.days.includes(weekdayOf(today))
-    return { title: habit.title, kept7, target: habit.targetPerWeek, missedTwo: !yesterday && !twoDaysAgo, dueToday, doneToday }
+    return { title: habit.title, phase: habit.phase, kept7, target: habit.targetPerWeek, missedTwo: !yesterday && !twoDaysAgo, dueToday, doneToday }
   })
 
   const dailyDays = new Set(checkinRowsList.filter((row) => String(row.kind ?? '') === 'daily').map((row) => String(row.day ?? '')))
@@ -113,7 +115,7 @@ export async function loadAccountability(
     ? habitRows
         .map(
           (habit) =>
-            `- ${habit.title}: ${habit.kept7}/7 days, target ${habit.target}/week${habit.missedTwo ? ', missed yesterday and the day before' : ''}${
+            `- [${habit.phase}] ${habit.title}: ${habit.kept7}/7 days, target ${habit.target}/week${habit.missedTwo ? ', missed yesterday and the day before' : ''}${
               habit.dueToday ? (habit.doneToday ? ', kept today' : ', due today and not ticked yet') : ''
             }`,
         )
@@ -123,12 +125,18 @@ export async function loadAccountability(
     ? stalled
         .map(
           (goal) =>
-            `- ${goal.title}: ${
+            `- [${goal.phase}] ${goal.title}: ${
               goal.idleDays === null ? 'nothing finished yet' : `no finished task for ${goal.idleDays} days`
             }; next recorded action: ${goal.nextAction}${goal.hasPlan ? '' : ' (no plan yet)'}`,
         )
         .join('\n')
     : 'none'
+  const phaseLoad = PHASE_KEYS.map((phase) => {
+    const phaseGoalIds = new Set(goals.filter((goal) => goal.phase === phase).map((goal) => goal.id))
+    const openTasks = open.filter((task) => task.goalId && phaseGoalIds.has(task.goalId)).length
+    const habitCount = habits.filter((habit) => habit.phase === phase).length
+    return `${phase}: ${phaseGoalIds.size} goals, ${habitCount} habits, ${openTasks} open tasks`
+  }).join('; ')
 
   const activityLabel = lastActivity
     ? `${lastActivity} (${daysSinceActivity === 0 ? 'today' : `${daysSinceActivity} day${daysSinceActivity === 1 ? '' : 's'} ago`})`
@@ -141,6 +149,7 @@ export async function loadAccountability(
     `- Daily check-ins: ${dailyLast7} of the last 7 days kept, current streak ${streak}; weekly check-in this week: ${weeklyThisWeek ? 'done' : 'not yet'}`,
     `- Weekly habit ticks this week: ${habitTicksThisWeek}`,
     `- Six phases kept: today ${phasesToday}/6, yesterday ${phasesYesterday}/6`,
+    `- Phase work: ${phaseLoad}`,
     `- Habits (last 7 days):\n${habitLines}`,
     `- Goals with no movement (never started or 7+ days without a finished task):\n${stalledLines}`,
   ].join('\n')

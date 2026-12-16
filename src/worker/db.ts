@@ -246,6 +246,9 @@ const MIGRATIONS = [
   `ALTER TABLE goals ADD COLUMN evidence_at INTEGER`,
   // Which weekdays a habit runs on: ISO days, 1 (Mon) to 7 (Sun).
   `ALTER TABLE habits ADD COLUMN days TEXT NOT NULL DEFAULT '1,2,3,4,5,6,7'`,
+  // Which of the six phases owns a goal or habit. Empty means infer from its words.
+  `ALTER TABLE goals ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE habits ADD COLUMN phase TEXT NOT NULL DEFAULT ''`,
 ]
 
 const ready = new WeakMap<D1Database, Promise<void>>()

@@ -19,6 +19,7 @@ import type {
   Thread,
 } from '../shared/types'
 import { addDays, dayKey, startOfWeek, todayKey } from '../shared/dates'
+import { PHASE_META, inferPhase, phaseOrEmpty } from '../shared/phase'
 import { now } from './db'
 
 type Row = Record<string, unknown>
@@ -58,11 +59,15 @@ export function mapGoal(row: Row): Goal {
     tasksDone: num(row.task_done),
   }
   const status = str(row.status, 'active') as Goal['status']
+  const title = str(row.title)
+  const description = str(row.description)
+  const category = str(row.category, 'personal')
   return {
     id: str(row.id),
-    title: str(row.title),
-    description: str(row.description),
-    category: str(row.category, 'personal'),
+    title,
+    description,
+    category,
+    phase: phaseOrEmpty(row.phase) || inferPhase({ title, description, category }),
     track: (str(row.track, 'free') as Goal['track']),
     status,
     priority: str(row.priority, 'medium') as Goal['priority'],
@@ -329,10 +334,12 @@ export async function listHabits(db: D1Database, owner: string): Promise<Habit[]
       streak += 1
       cursor = addDays(cursor, -1)
     }
+    const title = str(row.title)
     return {
       id: habitId,
       goalId: nullableStr(row.goal_id),
-      title: str(row.title),
+      phase: phaseOrEmpty(row.phase) || inferPhase({ title }),
+      title,
       cadence: str(row.cadence, 'daily'),
       targetPerWeek: num(row.target_per_week, 7),
       days: daysOf(row.days),
@@ -413,6 +420,13 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
   ])
   const lines: string[] = [`Today is ${today}.`]
   if (profile.context.trim()) lines.push(`Long-term context the person wrote:\n${profile.context.trim().slice(0, 1_500)}`)
+  if (goals.length || habits.length) {
+    lines.push(
+      `The six phases (each goal and habit starts with its phase in brackets): ${Object.values(PHASE_META)
+        .map((phase) => `${phase.key} = ${phase.focus}`)
+        .join('; ')}.`,
+    )
+  }
   if (memories.length) {
     lines.push(
       `What we already know (do not ask for these again):\n${memories
@@ -431,7 +445,7 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
           .bind(owner, goal.id)
           .all()
         const next = (milestones.results as Row[]).map((r) => `${str(r.title)} (${str(r.due_date, 'no date')})`).join('; ')
-        return `- ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.track}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
+        return `- [${goal.phase}] ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.track}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
       }),
     )
     lines.push(`Goal tracks (money = stopped only by money, free = time only, timed = fixed clock hours): ${(['money', 'free', 'timed'] as const).map((track) => `${track} ${goals.filter((goal) => goal.track === track).length}`).join(', ')}`)
@@ -460,7 +474,7 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
     lines.push(
       `Habits:\n${habits
         .slice(0, 8)
-        .map((h) => `- ${h.title}: ${h.last7.filter((d) => d.done).length}/7 days, ${h.streak}-day streak`)
+        .map((h) => `- [${h.phase}] ${h.title}: ${h.last7.filter((d) => d.done).length}/7 days, ${h.streak}-day streak`)
         .join('\n')}`,
     )
   }
@@ -478,7 +492,7 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
     lines.push(
       `Committed habits (already take daily time, plan around them):\n${habits
         .slice(0, 10)
-        .map((h) => `- ${h.title}: ${h.cadence}, ${h.targetPerWeek}/week target, ${h.last7.filter((d) => d.done).length}/7 done last week, ${h.streak}-day streak`)
+        .map((h) => `- [${h.phase}] ${h.title}: ${h.cadence}, ${h.targetPerWeek}/week target, ${h.last7.filter((d) => d.done).length}/7 done last week, ${h.streak}-day streak`)
         .join('\n')}`,
     )
   }
@@ -488,7 +502,7 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
     const done = tasks.filter((t) => t.status === 'done')
     lines.push(
       [
-        `Goal: ${goal.title} (${goal.status}, ${goal.horizon}, ${goal.priority}, track ${goal.track}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
+        `Goal: ${goal.title} (phase ${goal.phase}, ${goal.status}, ${goal.horizon}, ${goal.priority}, track ${goal.track}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
         goal.description ? `About: ${goal.description.replace(/\s+/g, ' ').trim().slice(0, 220)}` : '',
         goal.successMetric ? `Measure: ${goal.successMetric}` : '',
         done.length ? `Done recently: ${done.slice(0, 4).map((t) => t.title).join('; ')}` : '',

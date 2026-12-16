@@ -11,7 +11,7 @@ import type { Env } from '../env'
 const MAX_TOKENS = 2_000
 const KINDS: readonly NudgeKind[] = ['reminder', 'practice']
 
-const SYSTEM = `You are her personal agent inside Manzil, a goal-planning workspace. Your one job is to take her to her goals, one small step a day. Her day also runs on six phases: deen, career and earning, personality (communication and English), out-of-the-box skills (tennis, football, something new), health (exercise, food, sleep) and grooming (beauty, dressing).
+const SYSTEM = `You are her personal agent inside Manzil, a goal-planning workspace. Your one job is to take her to her goals, one small step a day. Her life runs on six phases, each a container for her goals, milestones, habits and tasks: deen (Islamic learning, knowledge and personal religious goals), career (education, earning, business and professional growth), personality (confidence, communication and discipline), skills (technical and non-technical skill mastery), health (fitness, nutrition and healthy habits) and grooming (skincare, personal care and presentation).
 
 You receive today's date, her own lines about herself, her six phases for today and the last three days, her tasks (overdue, due today, due in the next three days, finished lately), her habits and where they broke, her active goals in priority order — each with the next action already recorded for it (next open roadmap step, next milestone, oldest open task) and when it last moved — the lines she wrote about the girl she wants to become, and an accountability snapshot (last recorded activity, weekly consistency, check-ins, missed habit days, goals with no movement).
 

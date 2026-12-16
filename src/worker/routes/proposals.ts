@@ -4,6 +4,7 @@
 
 import { Hono } from 'hono'
 
+import { inferPhase, phaseOrEmpty } from '../../shared/phase'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext } from '../env'
@@ -55,8 +56,8 @@ proposals.post('/:id/approve', async (c) => {
     statements.push(
       db
         .prepare(
-          `INSERT INTO goals (id, owner_sub, title, description, category, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
+          `INSERT INTO goals (id, owner_sub, title, description, category, phase, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
         )
         .bind(
           goalId,
@@ -64,6 +65,7 @@ proposals.post('/:id/approve', async (c) => {
           payload.goal.title,
           payload.goal.description,
           payload.goal.category,
+          phaseOrEmpty(payload.goal.phase) || inferPhase(payload.goal),
           payload.goal.track ?? 'free',
           payload.goal.priority,
           payload.goal.horizon,

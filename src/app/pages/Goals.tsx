@@ -1,9 +1,10 @@
 import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Search, Target, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
-import type { Goal, Priority } from '../../shared/types'
+import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
+import type { Goal, PhaseKey, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
@@ -27,6 +28,8 @@ export function Goals() {
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
   const [prefill, setPrefill] = useState('')
+  const [initialPhase, setInitialPhase] = useState<PhaseKey | ''>('')
+  const [params, setParams] = useSearchParams()
   const [bulkOpen, setBulkOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [quick, setQuick] = useState('')
@@ -34,6 +37,12 @@ export function Goals() {
   const quickCreate = useCreateGoal()
   const bulk = useTasksFromGoals()
   const toast = useToast()
+  // Opened from a phase panel: /goals?new=1&phase=career starts a goal in that phase.
+  useEffect(() => {
+    if (params.get('new') !== '1') return
+    setInitialPhase(phaseOrEmpty(params.get('phase')))
+    setCreating(true)
+  }, [params])
   const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
   const items = data?.items ?? []
   const needle = query.trim().toLowerCase()
@@ -245,9 +254,17 @@ export function Goals() {
       <NewGoalDialog
         open={creating}
         initialTitle={prefill}
+        initialPhase={initialPhase}
         onClose={() => {
           setCreating(false)
           setPrefill('')
+          setInitialPhase('')
+          if (params.get('new') === '1') {
+            const next = new URLSearchParams(params)
+            next.delete('new')
+            next.delete('phase')
+            setParams(next, { replace: true })
+          }
         }}
       />
     </>
@@ -256,7 +273,7 @@ export function Goals() {
 
 /** True when the search text is in the goal's title, description, category or plan steps. */
 function goalMatches(goal: Goal, needle: string): boolean {
-  const fields = [goal.title, goal.description, goal.category, goal.successMetric ?? '']
+  const fields = [goal.title, goal.description, goal.category, goal.phase, PHASE_META[goal.phase].label, goal.successMetric ?? '']
   if (fields.some((value) => value.toLowerCase().includes(needle))) return true
   return goal.steps.some((step) => step.title.toLowerCase().includes(needle) || step.detail.toLowerCase().includes(needle))
 }
@@ -274,6 +291,12 @@ function GoalCard({ goal }: { goal: Goal }) {
       className="group flex flex-col rounded-card bg-surface p-4 shadow-card transition-shadow hover:shadow-pop"
     >
       <div className="flex flex-wrap items-center gap-1.5">
+        <span
+          title={`Phase: ${PHASE_META[goal.phase].label}`}
+          className="rounded-[7px] bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-accent"
+        >
+          {PHASE_META[goal.phase].label}
+        </span>
         <span className={cx('rounded-[7px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]', CATEGORY_TONE[goal.category] ?? CATEGORY_TONE.personal)}>
           {goal.category}
         </span>
@@ -339,12 +362,23 @@ function StatusPill({ ready, icon, label, title }: { ready: boolean; icon: React
   )
 }
 
-function NewGoalDialog({ open, onClose, initialTitle = '' }: { open: boolean; onClose: () => void; initialTitle?: string }) {
+function NewGoalDialog({
+  open,
+  onClose,
+  initialTitle = '',
+  initialPhase = '',
+}: {
+  open: boolean
+  onClose: () => void
+  initialTitle?: string
+  initialPhase?: PhaseKey | ''
+}) {
   const create = useCreateGoal()
   const toast = useToast()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [category, setCategory] = useState('personal')
+  const [phase, setPhase] = useState<PhaseKey | ''>(initialPhase)
   const [priority, setPriority] = useState('medium')
   const [horizon, setHorizon] = useState('quarter')
   const [targetDate, setTargetDate] = useState('')
@@ -354,11 +388,15 @@ function NewGoalDialog({ open, onClose, initialTitle = '' }: { open: boolean; on
   useEffect(() => {
     if (open && initialTitle) setTitle(initialTitle)
   }, [open, initialTitle])
+  useEffect(() => {
+    if (open && initialPhase) setPhase(initialPhase)
+  }, [open, initialPhase])
 
   const reset = () => {
     setTitle('')
     setDescription('')
     setCategory('personal')
+    setPhase('')
     setPriority('medium')
     setHorizon('quarter')
     setTargetDate('')
@@ -368,7 +406,7 @@ function NewGoalDialog({ open, onClose, initialTitle = '' }: { open: boolean; on
   const submit = () => {
     if (!title.trim()) return
     create.mutate(
-      { title, description, category, priority, horizon, targetDate: targetDate || null, successMetric },
+      { title, description, category, phase: phase || undefined, priority, horizon, targetDate: targetDate || null, successMetric },
       {
         onSuccess: () => {
           toast('Goal created')
@@ -408,6 +446,16 @@ function NewGoalDialog({ open, onClose, initialTitle = '' }: { open: boolean; on
               {CATEGORIES.map((option) => (
                 <option key={option} value={option}>
                   {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Phase" hint="The part of life this goal belongs to. Auto reads it from the goal's words.">
+            <Select value={phase} onChange={(e) => setPhase(phaseOrEmpty(e.target.value))}>
+              <option value="">Auto</option>
+              {PHASE_KEYS.map((option) => (
+                <option key={option} value={option}>
+                  {PHASE_META[option].label} — {PHASE_META[option].hint}
                 </option>
               ))}
             </Select>

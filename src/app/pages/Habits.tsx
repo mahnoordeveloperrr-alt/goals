@@ -1,10 +1,12 @@
 import { Check, ChevronDown, Flame, Pencil, Plus, Repeat, Search, Sparkles, Trash2, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 
 import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
-import type { Habit, HabitStep } from '../../shared/types'
+import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
+import type { Habit, HabitStep, PhaseKey } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, useToast } from '../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, useToast } from '../components/ui'
 import {
   useAddHabitStep,
   useCreateHabit,
@@ -21,6 +23,8 @@ import { cx } from '../lib/cx'
 export function Habits() {
   const { data, isLoading } = useHabits()
   const [creating, setCreating] = useState(false)
+  const [initialPhase, setInitialPhase] = useState<PhaseKey | ''>('')
+  const [params, setParams] = useSearchParams()
   const [query, setQuery] = useState('')
   const items = data?.items ?? []
   const needle = query.trim().toLowerCase()
@@ -29,6 +33,24 @@ export function Habits() {
   const todayDay = weekdayOf(todayKey())
   const dueToday = items.filter((habit) => habit.days.includes(todayDay))
   const doneToday = dueToday.filter((habit) => habit.last7[6]?.done).length
+
+  // Opened from a phase panel: /habits?new=1&phase=career starts a habit in that phase.
+  useEffect(() => {
+    if (params.get('new') !== '1') return
+    setInitialPhase(phaseOrEmpty(params.get('phase')))
+    setCreating(true)
+  }, [params])
+
+  const closeCreate = () => {
+    setCreating(false)
+    setInitialPhase('')
+    if (params.get('new') === '1') {
+      const next = new URLSearchParams(params)
+      next.delete('new')
+      next.delete('phase')
+      setParams(next, { replace: true })
+    }
+  }
 
   return (
     <>
@@ -104,7 +126,7 @@ export function Habits() {
           </div>
         )}
       </PageBody>
-      <NewHabitDialog open={creating} onClose={() => setCreating(false)} />
+      <NewHabitDialog open={creating} onClose={closeCreate} initialPhase={initialPhase} />
     </>
   )
 }
@@ -112,6 +134,7 @@ export function Habits() {
 /** True when the search text is in the habit's title or one of its roadmap steps. */
 function habitMatches(habit: Habit, needle: string): boolean {
   if (habit.title.toLowerCase().includes(needle)) return true
+  if (habit.phase.includes(needle) || PHASE_META[habit.phase].label.toLowerCase().includes(needle)) return true
   return habit.steps.some((step) => step.title.toLowerCase().includes(needle) || step.detail.toLowerCase().includes(needle))
 }
 
@@ -167,6 +190,25 @@ function HabitCard({ habit }: { habit: Habit }) {
             <span>· target {habit.targetPerWeek}/week</span>
             <span>· {weekly}/7 last week</span>
           </p>
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-faint">Phase</span>
+            <Select
+              aria-label="Habit phase"
+              className="h-7 w-auto pl-2 pr-7 text-[11.5px]"
+              value={habit.phase}
+              onChange={(e) => {
+                const phase = phaseOrEmpty(e.target.value)
+                if (!phase) return
+                update.mutate({ id: habit.id, patch: { phase } })
+              }}
+            >
+              {PHASE_KEYS.map((key) => (
+                <option key={key} value={key}>
+                  {PHASE_META[key].label}
+                </option>
+              ))}
+            </Select>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           {habit.streak > 0 && (
@@ -382,12 +424,17 @@ function HabitRoadmap({ habit }: { habit: Habit }) {
   )
 }
 
-function NewHabitDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function NewHabitDialog({ open, onClose, initialPhase = '' }: { open: boolean; onClose: () => void; initialPhase?: PhaseKey | '' }) {
   const create = useCreateHabit()
   const toast = useToast()
   const [title, setTitle] = useState('')
+  const [phase, setPhase] = useState<PhaseKey | ''>(initialPhase)
   const [target, setTarget] = useState('7')
   const [days, setDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7])
+
+  useEffect(() => {
+    if (open) setPhase(initialPhase)
+  }, [open, initialPhase])
 
   const chooseDays = (next: number[]) => {
     setDays(next)
@@ -397,7 +444,7 @@ function NewHabitDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const submit = () => {
     if (!title.trim()) return
     create.mutate(
-      { title, targetPerWeek: Number(target), days },
+      { title, targetPerWeek: Number(target), days, phase: phase || undefined },
       {
         onSuccess: () => {
           toast('Habit added')
@@ -427,6 +474,16 @@ function NewHabitDialog({ open, onClose }: { open: boolean; onClose: () => void 
       <div className="space-y-3.5">
         <Field label="What will you do?">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} placeholder="e.g. 20 minutes of focused reading" autoFocus />
+        </Field>
+        <Field label="Phase" hint="The part of life this habit belongs to. Auto reads it from the habit's words.">
+          <Select value={phase} onChange={(e) => setPhase(phaseOrEmpty(e.target.value))}>
+            <option value="">Auto</option>
+            {PHASE_KEYS.map((option) => (
+              <option key={option} value={option}>
+                {PHASE_META[option].label} — {PHASE_META[option].hint}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Times per week">
           <Input type="number" min={1} max={7} value={target} onChange={(e) => setTarget(e.target.value)} />

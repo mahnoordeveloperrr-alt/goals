@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 
 import { PROVIDERS } from '../../shared/config'
 import { addDays, dayKey, todayKey } from '../../shared/dates'
+import { PHASE_KEYS } from '../../shared/phase'
 import type { Briefing, PhaseKey } from '../../shared/types'
 import { loadAccountability } from '../agents/accountability'
 import { writeBriefing } from '../agents/assistant'
@@ -20,7 +21,7 @@ export const assistant = new Hono<AppContext>()
 
 type Row = Record<string, unknown>
 
-const PHASES: readonly PhaseKey[] = ['deen', 'career', 'personality', 'skills', 'health', 'grooming']
+const PHASES: readonly PhaseKey[] = PHASE_KEYS
 
 async function readSaved(db: D1Database, owner: string): Promise<Briefing | null> {
   const row = await db.prepare(`SELECT body FROM assistant_briefing WHERE owner_sub = ?`).bind(owner).first<Row>()
@@ -75,13 +76,25 @@ assistant.post('/', async (c) => {
     byDay.set(day, inner)
   }
 
+  const openByGoal = new Map<string, number>()
+  for (const task of open) if (task.goalId) openByGoal.set(task.goalId, (openByGoal.get(task.goalId) ?? 0) + 1)
+  const phaseLoad = (phase: PhaseKey) => {
+    const phaseGoals = goals.filter((goal) => goal.phase === phase)
+    return {
+      goals: phaseGoals.length,
+      openTasks: phaseGoals.reduce((sum, goal) => sum + (openByGoal.get(goal.id) ?? 0), 0),
+      habits: habits.filter((habit) => habit.phase === phase).length,
+    }
+  }
+
   const lines: string[] = [`TODAY: ${today}`]
   if (profile.context.trim()) lines.push(`ABOUT HER, IN HER OWN WORDS:\n${profile.context.trim().slice(0, 1_200)}`)
 
   lines.push(
-    `HER SIX PHASES TODAY:\n${PHASES.map((phase) => {
+    `HER SIX PHASES TODAY (each phase holds her goals, habits and their tasks):\n${PHASES.map((phase) => {
       const entry = byDay.get(today)?.get(phase)
-      return `- ${phase}: ${entry?.done ? 'kept' : 'not kept yet'}${entry?.note ? ` — her line: ${entry.note}` : ''}`
+      const load = phaseLoad(phase)
+      return `- ${phase}: ${entry?.done ? 'kept' : 'not kept yet'}${entry?.note ? ` — her line: ${entry.note}` : ''} | holds ${load.goals} goals, ${load.habits} habits, ${load.openTasks} open tasks`
     }).join('\n')}`,
   )
   lines.push(
@@ -105,7 +118,7 @@ assistant.post('/', async (c) => {
             const kept = habit.last7.filter((entry) => entry.done).length
             const yesterday = habit.last7[5]?.done
             const twoDaysAgo = habit.last7[4]?.done
-            return `- ${habit.title}: ${kept}/7, ${habit.streak}-day streak${!yesterday && !twoDaysAgo ? ', missed the last two days' : ''}`
+            return `- [${habit.phase}] ${habit.title}: ${kept}/7, ${habit.streak}-day streak${!yesterday && !twoDaysAgo ? ', missed the last two days' : ''}`
           })
           .join('\n')}`
       : 'HABITS: none tracked.',
@@ -134,7 +147,7 @@ assistant.post('/', async (c) => {
       milestone ? `next milestone: ${milestone.title}${milestone.dueDate ? ` (due ${milestone.dueDate})` : ''}` : '',
       task ? `oldest open task: ${task.title}${task.dueDate ? ` (due ${task.dueDate})` : ''}` : '',
     ].filter(Boolean)
-    return `- ${goal.title} | ${goal.priority} | ${goal.progress}% | ${openCount} open task${openCount === 1 ? '' : 's'} | ${moved}${next.length ? ` | ${next.join(' | ')}` : ' | no next action recorded'}`
+    return `- ${goal.title} | phase ${goal.phase} | ${goal.priority} | ${goal.progress}% | ${openCount} open task${openCount === 1 ? '' : 's'} | ${moved}${next.length ? ` | ${next.join(' | ')}` : ' | no next action recorded'}`
   }
   lines.push(active.length ? `HER ACTIVE GOALS, IN PRIORITY ORDER:\n${active.slice(0, 12).map(goalLine).join('\n')}` : 'HER ACTIVE GOALS: none.')
 

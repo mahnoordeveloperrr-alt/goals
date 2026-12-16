@@ -49,6 +49,8 @@ export interface Goal {
   title: string
   description: string
   category: string
+  /** The phase that owns this goal. */
+  phase: PhaseKey
   track: GoalTrack
   status: GoalStatus
   priority: Priority
@@ -108,6 +110,8 @@ export interface HabitStep {
 export interface Habit {
   id: string
   goalId: string | null
+  /** The phase that owns this habit. */
+  phase: PhaseKey
   title: string
   cadence: string
   targetPerWeek: number
@@ -187,6 +191,8 @@ export interface StrategyGoal {
   title: string
   description: string
   category: string
+  /** Set by the Strategist when it creates a goal; older proposals may omit it. */
+  phase?: PhaseKey
   track: GoalTrack
   horizon: Horizon
   targetDate: string | null
@@ -462,6 +468,12 @@ export interface PhaseItem {
   streak: number
   /** The last seven days, oldest first, today last. */
   last7: boolean[]
+  /** Non-archived goals that sit in this phase. */
+  goals: number
+  /** Habits that sit in this phase. */
+  habits: number
+  /** Open tasks in the goals of this phase. */
+  openTasks: number
 }
 
 export interface PhaseBoard {
@@ -469,6 +481,26 @@ export interface PhaseBoard {
   items: PhaseItem[]
   doneToday: number
   total: number
+}
+
+/** Everything one phase holds: goals, their milestones and open tasks, and habits. */
+export interface PhaseDetail {
+  key: PhaseKey
+  item: PhaseItem
+  goals: Goal[]
+  milestones: Milestone[]
+  habits: Habit[]
+  /** Open tasks in this phase's goals, due first. */
+  tasks: Task[]
+  counts: {
+    goals: number
+    activeGoals: number
+    milestones: number
+    openMilestones: number
+    tasks: number
+    openTasks: number
+    habits: number
+  }
 }
 
 /** One picture on her mood board: a link and a short caption. */

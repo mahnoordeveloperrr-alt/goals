@@ -5,6 +5,7 @@
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
 import { isDateKey, todayKey } from '../../shared/dates'
+import { inferPhase, phaseOrEmpty } from '../../shared/phase'
 import type { Brief, Confidence, MemoryKind, Strategy, StrategyMilestone, StrategyTask } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage, type Effort } from '../ai'
 import type { Env } from '../env'
@@ -176,6 +177,8 @@ function parseMilestone(value: unknown): StrategyMilestone | null {
 function parseStrategy(raw: Record<string, unknown>): Strategy {
   const goalRaw = raw.goal && typeof raw.goal === 'object' ? (raw.goal as Record<string, unknown>) : null
   const goalTitle = s(goalRaw?.title, 120)
+  const goalDescription = s(goalRaw?.description, 900)
+  const goalCategory = s(goalRaw?.category, 30) || 'personal'
   const milestones = Array.isArray(raw.milestones)
     ? raw.milestones.map(parseMilestone).filter((m): m is StrategyMilestone => Boolean(m)).slice(0, 5)
     : []
@@ -195,10 +198,11 @@ function parseStrategy(raw: Record<string, unknown>): Strategy {
     assessment: s(raw.assessment, 1_200),
     approach: list(raw.approach, 5, 240),
     goal: goalTitle
-      ? {
+      ?         {
           title: goalTitle,
-          description: s(goalRaw?.description, 900),
-          category: s(goalRaw?.category, 30) || 'personal',
+          description: goalDescription,
+          category: goalCategory,
+          phase: phaseOrEmpty(goalRaw?.phase) || inferPhase({ title: goalTitle, description: goalDescription, category: goalCategory }),
           track: oneOf(goalRaw?.track, TRACKS, 'free'),
           horizon: oneOf(goalRaw?.horizon, HORIZONS, 'quarter'),
           targetDate: dateOrNull(goalRaw?.targetDate),

@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono'
 
+import { phaseOrEmpty } from '../../shared/phase'
 import type { Goal, GoalTrack } from '../../shared/types'
 
 import { AiError, aiConfigured } from '../ai'
@@ -60,8 +61,8 @@ goals.post('/', async (c) => {
   const t = now()
   await db
     .prepare(
-      `INSERT INTO goals (id, owner_sub, title, description, category, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
+      `INSERT INTO goals (id, owner_sub, title, description, category, phase, track, status, priority, horizon, target_date, success_metric, progress, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
     )
     .bind(
       goalId,
@@ -69,6 +70,7 @@ goals.post('/', async (c) => {
       title,
       description,
       text(input.category, 30) || 'personal',
+      phaseOrEmpty(input.phase),
       // The model reads the tag from the goal's words just after the reply.
       oneOf(input.track, TRACKS, 'free'),
       oneOf(input.priority, PRIORITIES, 'medium'),
@@ -164,13 +166,14 @@ goals.patch('/:id', async (c) => {
       : null
   await db
     .prepare(
-      `UPDATE goals SET title = ?, description = ?, category = ?, track = ?, status = ?, achieved_at = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, evidence = ?, evidence_at = ?, updated_at = ?
+      `UPDATE goals SET title = ?, description = ?, category = ?, phase = ?, track = ?, status = ?, achieved_at = ?, priority = ?, horizon = ?, target_date = ?, success_metric = ?, evidence = ?, evidence_at = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
       title,
       description,
       input.category === undefined ? String(existing.category) : text(input.category, 30) || 'personal',
+      input.phase === undefined ? String(existing.phase ?? '') : phaseOrEmpty(input.phase),
       oneOf(input.track, TRACKS, String(existing.track ?? 'free') as (typeof TRACKS)[number]),
       status,
       achievedAt,

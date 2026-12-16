@@ -10,6 +10,7 @@ import type {
   Goal,
   GoalDetail,
   PhaseBoard,
+  PhaseDetail,
   PhaseKey,
   GoalStep,
   Milestone,
@@ -69,7 +70,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -184,6 +185,9 @@ export function useBriefMe() {
 
 export const usePhases = () => useQuery({ queryKey: ['phases'], queryFn: () => api<PhaseBoard>('/phases') })
 
+export const usePhaseDetail = (phase: PhaseKey) =>
+  useQuery({ queryKey: ['phase', phase], queryFn: () => api<PhaseDetail>(`/phases/${phase}`) })
+
 export function useSavePhase() {
   const client = useQueryClient()
   return useMutation({
@@ -191,6 +195,7 @@ export function useSavePhase() {
       api<PhaseBoard>(`/phases/${phase}`, { method: 'PUT', json: { day, done, note } }),
     onSuccess: (data) => {
       client.setQueryData(['phases'], data)
+      void client.invalidateQueries({ queryKey: ['phase'] })
       // A kept phase is a finished thing, so the tree grows with it too.
       void client.invalidateQueries({ queryKey: ['overview'] })
     },
@@ -271,6 +276,7 @@ export type GoalInput = {
   title: string
   description?: string
   category?: string
+  phase?: string
   track?: string
   priority?: string
   horizon?: string
@@ -416,11 +422,11 @@ export function useDeleteTask() {
 export function useCreateHabit() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (input: { title: string; cadence?: string; targetPerWeek?: number; days?: number[]; goalId?: string | null }) =>
+    mutationFn: (input: { title: string; cadence?: string; targetPerWeek?: number; days?: number[]; goalId?: string | null; phase?: string }) =>
       api<{ items: Habit[] }>('/habits', { method: 'POST', json: input }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview']])
+      refresh(client, [['overview'], ['phases'], ['phase']])
     },
   })
 }
@@ -432,7 +438,7 @@ export function useUpdateHabit() {
       api<{ items: Habit[] }>(`/habits/${id}`, { method: 'PATCH', json: patch }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview']])
+      refresh(client, [['overview'], ['phases'], ['phase']])
     },
   })
 }
@@ -443,7 +449,7 @@ export function useToggleHabit() {
     mutationFn: ({ id, day }: { id: string; day: string }) => api<{ items: Habit[] }>(`/habits/${id}/toggle`, { method: 'POST', json: { day } }),
     onSuccess: ({ items }) => {
       client.setQueryData(['habits'], { items })
-      refresh(client, [['overview']])
+      refresh(client, [['overview'], ['phases'], ['phase']])
     },
   })
 }

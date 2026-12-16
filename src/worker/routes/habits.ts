@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 
 import { isDateKey, todayKey } from '../../shared/dates'
+import { phaseOrEmpty } from '../../shared/phase'
 import { AiError } from '../ai'
 import { buildHabitRoadmap } from '../agents/roadmap'
 import { privateJson } from '../auth'
@@ -36,8 +37,8 @@ habits.post('/', async (c) => {
   const days = dayList(input.days) ?? ALL_DAYS
   const cadence = days.length === 7 ? 'daily' : 'weekly'
   await db
-    .prepare(`INSERT INTO habits (id, owner_sub, goal_id, title, cadence, target_per_week, days, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id(), owner, text(input.goalId, 64) || null, title, cadence, intOrNull(input.targetPerWeek, 1, 7) ?? days.length, days.join(','), now())
+    .prepare(`INSERT INTO habits (id, owner_sub, goal_id, phase, title, cadence, target_per_week, days, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id(), owner, text(input.goalId, 64) || null, phaseOrEmpty(input.phase), title, cadence, intOrNull(input.targetPerWeek, 1, 7) ?? days.length, days.join(','), now())
     .run()
   return privateJson(c, { items: await listHabits(db, owner) }, 201)
 })
@@ -51,12 +52,13 @@ habits.patch('/:id', async (c) => {
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const days = input.days === undefined ? dayList(existing.days) ?? ALL_DAYS : dayList(input.days) ?? dayList(existing.days) ?? ALL_DAYS
   await db
-    .prepare(`UPDATE habits SET title = ?, cadence = ?, target_per_week = ?, goal_id = ?, days = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE habits SET title = ?, cadence = ?, target_per_week = ?, goal_id = ?, phase = ?, days = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 120) || String(existing.title),
       days.length === 7 ? 'daily' : 'weekly',
       input.targetPerWeek === undefined ? Number(existing.target_per_week) : intOrNull(input.targetPerWeek, 1, 7) ?? Number(existing.target_per_week),
       input.goalId === undefined ? (existing.goal_id as string | null) : text(input.goalId, 64) || null,
+      input.phase === undefined ? String(existing.phase ?? '') : phaseOrEmpty(input.phase),
       days.join(','),
       owner,
       habitId,
