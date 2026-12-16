@@ -143,6 +143,16 @@ export const AGENT_RETRY_TOKENS = 8_192
  */
 export const AI_PROBE_TOKENS = 64
 
+/** The six specialist agents under Manzil Core, shown in the Coach agent panel. */
+export const AGENTS = [
+  { id: 'interpreter', name: 'Personal Interpreter', role: 'Understands language, intention, emotion and context.' },
+  { id: 'researcher', name: 'Research & Strategy', role: 'Searches the web, reads sources and compares options.' },
+  { id: 'planner', name: 'Execution & Planning', role: 'Turns strategy into dated milestones, tasks and roadmaps.' },
+  { id: 'teacher', name: 'Learning & Teaching', role: 'Teaches a skill, gives practice and checks understanding.' },
+  { id: 'accountability', name: 'Accountability', role: 'Tracks consistency and plans the smallest restart.' },
+  { id: 'analyst', name: 'Progress Analyst', role: 'Reads progress and points to the next adjustment.' },
+] as const
+
 /** Shown on an empty conversation. */
 export const SUGGESTIONS = [
   'I want to switch to a remote product job within 8 months, but I have no portfolio yet.',

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-import { INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
+import { AGENTS, INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
 import { dayAndTime, dayGroup, untilLabel } from '../lib/format'
 import type { Brief, ChatStage, CheckinKind, Message, Strategy } from '../../shared/types'
 import { BriefCard, ProposalCard, StageLine, StrategyCard } from '../components/agents'
@@ -19,6 +19,9 @@ const STAGE_LABEL: Record<ChatStage, string> = {
   understanding: INTERPRETER.name,
   strategizing: STRATEGIST.name,
   explaining: INTERPRETER.name,
+  researching: 'Research agent',
+  teaching: 'Learning agent',
+  recovering: 'Accountability agent',
 }
 
 function currentThreadFromUrl(): string | null {
@@ -187,7 +190,7 @@ export function Coach() {
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13.5px] font-medium">{thread.data?.thread.title ?? 'New conversation'}</p>
             <p className="truncate text-[11.5px] text-faint">
-              {pending ? `${STAGE_LABEL[pending.stage]} is working` : `${INTERPRETER.name} ↔ ${STRATEGIST.name} · you approve what changes`}
+              {pending ? `${STAGE_LABEL[pending.stage]} is working` : 'Manzil Core · 6 agents · you approve what changes'}
             </p>
           </div>
           {me.data && (
@@ -290,12 +293,13 @@ function EmptyCoach({ aiReady, onSend }: { aiReady: boolean; onSend: (text: stri
   return (
     <div className="mx-auto w-full max-w-[760px] px-5 py-10 sm:px-8 sm:py-14">
       <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
-        <Compass className="size-3.5" /> Two agents, one plan
+        <Compass className="size-3.5" /> Manzil Core · six specialist agents
       </p>
       <h1 className="mt-3 text-balance text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[38px]">What do you want to change?</h1>
       <p className="mt-3 max-w-[62ch] text-[14px] leading-relaxed text-muted">
-        Say it the way you would to a friend: half-formed, with the constraints you actually have. The Interpreter works out what you mean and writes a brief. The
-        Strategist turns that brief into dated milestones and tasks. Nothing enters your workspace until you approve it.
+        Say it the way you would to a friend: half-formed, with the constraints you actually have. Manzil Core routes it to the right agent — Interpreter to
+        understand you, Research to read sources, Planning to build the dates, Learning to teach, Accountability to restart after a slip, and Analysis to read
+        progress. They share one memory and one goal list. Nothing enters your workspace until you approve it.
       </p>
 
       {!aiReady && <SetupCard />}
@@ -564,8 +568,8 @@ function AgentPanel({ brief, strategy }: { brief: Brief | null; strategy: Strate
     <aside className="hidden w-[312px] shrink-0 flex-col border-l border-line bg-bg xl:flex">
       <div className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-semibold">Agent link</p>
-          <p className="text-[10.5px] text-faint">What actually crosses between them</p>
+          <p className="text-[12.5px] font-semibold">Manzil Core</p>
+          <p className="text-[10.5px] text-faint">6 agents, one shared memory</p>
         </div>
         <Badge tone="success">
           <span className="size-1.5 rounded-full bg-success" /> live
@@ -575,20 +579,16 @@ function AgentPanel({ brief, strategy }: { brief: Brief | null; strategy: Strate
         {!brief && !strategy ? (
           <div className="space-y-3">
             <p className="text-[12.5px] leading-relaxed text-muted">
-              The two agents never share a chat history. One structured object crosses from the Interpreter to the Strategist, and one structured answer comes back.
+              Manzil Core reads your message and the shared memory, then hands the turn to the agent that fits it. All six read the same goals, tasks and history.
             </p>
             <ol className="space-y-2">
-              {[
-                [INTERPRETER.name, 'Turns your message into a brief: objective, current state, constraints, confirmed facts, assumptions and what is missing.'],
-                [STRATEGIST.name, 'Reasons over the brief and your workspace, then returns milestones, dated tasks, risks and questions.'],
-                [INTERPRETER.name, 'Translates the result into plain language and puts it in front of you for approval.'],
-              ].map(([name, copy], index) => (
-                <li key={name} className="rounded-tile border border-line bg-surface px-3 py-2.5">
+              {AGENTS.map((agent, index) => (
+                <li key={agent.id} className="rounded-tile border border-line bg-surface px-3 py-2.5">
                   <p className="flex items-center gap-1.5 text-[12px] font-semibold">
-                    <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">{index + 1}</span>
-                    {name}
+                    <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">{String(index + 1).padStart(2, '0')}</span>
+                    {agent.name}
                   </p>
-                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{copy}</p>
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-muted">{agent.role}</p>
                 </li>
               ))}
             </ol>

@@ -312,13 +312,16 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
   )
 }
 
-export function StageLine({ stage }: { stage: 'understanding' | 'strategizing' | 'explaining' }) {
+export function StageLine({ stage }: { stage: 'understanding' | 'strategizing' | 'explaining' | 'researching' | 'teaching' | 'recovering' }) {
   const copy = {
     understanding: 'The Interpreter is reading what you meant…',
     strategizing: 'The Strategist is building and checking the plan…',
     explaining: 'The Interpreter is translating the plan back to you…',
+    researching: 'The Research agent is looking up sources…',
+    teaching: 'The Learning agent is preparing today\'s lesson…',
+    recovering: 'The Accountability agent is finding your smallest restart step…',
   }[stage]
-  const done = stage !== 'understanding'
+  const done = stage === 'strategizing' || stage === 'explaining'
   return (
     <div className="flex gap-3">
       <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-[9px] bg-fg text-[10px] font-bold text-bg">1</span>
@@ -328,7 +331,7 @@ export function StageLine({ stage }: { stage: 'understanding' | 'strategizing' |
           <div className="h-1 w-28 overflow-hidden rounded-full bg-surface-2">
             <div className="h-full rounded-full bg-accent transition-[width] duration-500" style={{ width: done ? '70%' : '30%' }} />
           </div>
-          <span className="text-[11px] text-faint">two agents, one turn</span>
+          <span className="text-[11px] text-faint">Manzil Core · one turn</span>
         </div>
       </div>
     </div>

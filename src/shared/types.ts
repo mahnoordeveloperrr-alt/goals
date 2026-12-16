@@ -508,7 +508,7 @@ export interface AchievementBoard {
 }
 
 /** Server-sent events on POST /api/chat. */
-export type ChatStage = 'understanding' | 'strategizing' | 'explaining'
+export type ChatStage = 'understanding' | 'strategizing' | 'explaining' | 'researching' | 'teaching' | 'recovering'
 export type ChatEvent =
   | { type: 'stage'; stage: ChatStage }
   | { type: 'done'; thread: Thread; messages: Message[]; proposals: Proposal[]; usage: Me['usage'] }

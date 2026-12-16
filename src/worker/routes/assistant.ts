@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { PROVIDERS } from '../../shared/config'
 import { addDays, dayKey, todayKey } from '../../shared/dates'
 import type { Briefing, PhaseKey } from '../../shared/types'
+import { loadAccountability } from '../agents/accountability'
 import { writeBriefing } from '../agents/assistant'
 import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
@@ -139,6 +140,10 @@ assistant.post('/', async (c) => {
 
   const notes = (girlNotes.results as Row[]).map((row) => `- [${String(row.part ?? '')}] ${String(row.body ?? '')}`)
   if (notes.length) lines.push(`THE GIRL SHE WANTS TO BECOME, IN HER OWN LINES:\n${notes.join('\n')}`)
+
+  // The Accountability agent's snapshot keeps the briefing on one set of facts.
+  const accountability = await loadAccountability(db, owner, { goals, tasks, habits })
+  lines.push(accountability.context)
 
   try {
     const draft = await writeBriefing(c.env, {

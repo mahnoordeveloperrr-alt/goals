@@ -1,16 +1,16 @@
-// A third, occasional read of the workspace: what the person has going for
-// them, where the gaps are, and which of their own habits keep a goal open.
-// It looks across memory, goals and actual work, so it is its own call rather
-// than an extra turn in the two-agent loop.
+// Agent 06 — Progress Analyst. An occasional read of the workspace: what the
+// person has going for them, where the gaps are, which of their own habits keep
+// a goal open, and how the goals relate. It looks across memory, goals, actual
+// work and the accountability snapshot, in its own call under Manzil Core.
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
 import type { AnalysisItem, BlockerItem, GoalLink, SelfAnalysis } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
 
-const SYSTEM = `You are the Analyst in Manzil, a goal-planning workspace. You receive everything the workspace knows about one person: their own written context, remembered facts, their goals with progress, their tasks (done, open, overdue), habit consistency, check-in history, and recent things they wrote.
+const SYSTEM = `You are the Progress Analyst in Manzil, a goal-planning workspace. You receive everything the workspace knows about one person: their own written context, remembered facts, their goals with progress, their tasks (done, open, overdue), habit consistency, check-in history, an accountability snapshot (last activity, weekly consistency, missed days, goals with no movement), and recent things they wrote.
 
-Tell them three things:
+Tell them three things, and use the accountability snapshot to point to the next adjustment when consistency is low or a goal has not moved:
 
 1. STRENGTHS — what they already have going for them: skills, assets, mindset, habits and resources visible in the data.
 2. WEAKNESSES — gaps in capability, resources, knowledge or plan quality that will hold them back.

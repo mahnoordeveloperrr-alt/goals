@@ -9,9 +9,12 @@ import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS
 import { todayKey } from '../../shared/dates'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
+import { loadAccountability, recover } from '../agents/accountability'
 import { planForEveryGoal } from '../agents/bulkPlan'
+import { coreRoute } from '../agents/core'
 import { explain, interpret, strategize } from '../agents/orchestrator'
-import { researchFor } from '../research'
+import { researchFor } from '../agents/researcher'
+import { teach } from '../agents/teacher'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
 import type { AppContext } from '../env'
 import {
@@ -289,64 +292,88 @@ chat.post('/', async (c) => {
     let proposal: Proposal | null = null
 
     try {
-      await send({ type: 'stage', stage: 'understanding' })
       const context = await buildContext(db, owner)
-      const research = !checkin && !wantsGoals ? await researchFor(textOnly) : ''
-      const understanding = await interpret(c.env, { context, history, message: research ? `${instruction}\n\n${research}` : instruction })
-      await remember(understanding.memory)
+      // Manzil Core routes the turn to one specialist. Reviews, adjustments and
+      // check-ins stay in the planning loop; recovery and teaching go straight
+      // to their own agents; everything else uses the Interpreter and Strategist.
+      const route = checkin || wantsGoals ? 'turn' : coreRoute(textOnly)
+      let message = instruction
+      if (checkin) {
+        const accountability = await loadAccountability(db, owner)
+        message = `${instruction}\n\n${accountability.context}`
+      }
 
-      // A task for every goal is planned from the goals themselves, so the
-      // brief is built here too: the Interpreter's brief tends to describe a
-      // plan about planning instead of one task per goal.
-      const brief =
-        bulkTasks && reviewGoals.length
-          ? reviewBrief(reviewGoals, reviewMemories)
-          : understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
-
-      if (!brief) {
-        await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
+      if (route === 'recover') {
+        await send({ type: 'stage', stage: 'recovering' })
+        const accountability = await loadAccountability(db, owner)
+        const reply = await recover(c.env, { context, accountability: accountability.context, history, message: textOnly })
+        await insert('interpreter', reply.reply, { kind: 'answer' }, now())
+      } else if (route === 'teach') {
+        await send({ type: 'stage', stage: 'researching' })
+        const research = await researchFor(textOnly)
+        await send({ type: 'stage', stage: 'teaching' })
+        const lesson = await teach(c.env, { context, history, message: research ? `${textOnly}\n\n${research}` : textOnly })
+        await remember(lesson.memory)
+        await insert('interpreter', lesson.reply, { kind: 'answer' }, now())
       } else {
-        await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
+        await send({ type: 'stage', stage: 'understanding' })
+        const research = !checkin && !wantsGoals ? await researchFor(textOnly) : ''
+        const understanding = await interpret(c.env, { context, history, message: research ? `${message}\n\n${research}` : message })
+        await remember(understanding.memory)
 
-        await send({ type: 'stage', stage: 'strategizing' })
-        // A task for every goal is planned in small batches: one big call over
-        // the whole workspace does not fit a free key's tokens a minute.
-        const strategy =
-          bulkTasks && reviewGoals.length > 0
-            ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
-            : await strategize(c.env, {
-                brief,
-                planningContext: await buildPlanningContext(db, owner),
-                focus: reviewGoals.map((goal) => goal.title),
-                research: research || undefined,
-              })
-        await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
+        // A task for every goal is planned from the goals themselves, so the
+        // brief is built here too: the Interpreter's brief tends to describe a
+        // plan about planning instead of one task per goal.
+        const brief =
+          bulkTasks && reviewGoals.length
+            ? reviewBrief(reviewGoals, reviewMemories)
+            : understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
 
-        await send({ type: 'stage', stage: 'explaining' })
-        const explained = await explain(c.env, { brief, strategy, context })
-        const hasWork = Boolean(strategy.goal || strategy.milestones.length || strategy.tasks.length)
-        const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
+        if (!brief) {
+          await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
+        } else {
+          await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
 
-        if (draft && hasWork) {
-          const payload: ProposalPayload = {
-            goal: strategy.goal,
-            milestones: strategy.milestones,
-            tasks: strategy.tasks,
-            risks: strategy.risks,
-            approach: strategy.approach,
-            assessment: strategy.assessment,
-            recommendations: strategy.recommendations,
+          await send({ type: 'stage', stage: 'strategizing' })
+          // A task for every goal is planned in small batches: one big call over
+          // the whole workspace does not fit a free key's tokens a minute.
+          const strategy =
+            bulkTasks && reviewGoals.length > 0
+              ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
+              : await strategize(c.env, {
+                  brief,
+                  planningContext: await buildPlanningContext(db, owner),
+                  focus: reviewGoals.map((goal) => goal.title),
+                  research: research || undefined,
+                })
+          await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
+
+          await send({ type: 'stage', stage: 'explaining' })
+          const explained = await explain(c.env, { brief, strategy, context })
+          const hasWork = Boolean(strategy.goal || strategy.milestones.length || strategy.tasks.length)
+          const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
+
+          if (draft && hasWork) {
+            const payload: ProposalPayload = {
+              goal: strategy.goal,
+              milestones: strategy.milestones,
+              tasks: strategy.tasks,
+              risks: strategy.risks,
+              approach: strategy.approach,
+              assessment: strategy.assessment,
+              recommendations: strategy.recommendations,
+            }
+            const proposalId = id()
+            await db
+              .prepare(`INSERT INTO proposals (id, owner_sub, thread_id, title, summary, rationale, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
+              .bind(proposalId, owner, threadId, draft.title, draft.summary, draft.rationale, JSON.stringify(payload), now())
+              .run()
+            const row = await db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND id = ?`).bind(owner, proposalId).first<Row>()
+            proposal = row ? mapProposal(row) : null
           }
-          const proposalId = id()
-          await db
-            .prepare(`INSERT INTO proposals (id, owner_sub, thread_id, title, summary, rationale, payload, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
-            .bind(proposalId, owner, threadId, draft.title, draft.summary, draft.rationale, JSON.stringify(payload), now())
-            .run()
-          const row = await db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND id = ?`).bind(owner, proposalId).first<Row>()
-          proposal = row ? mapProposal(row) : null
-        }
 
-        await insert('interpreter', explained.reply, { kind: 'answer', questions: explained.questions, proposalId: proposal?.id }, now())
+          await insert('interpreter', explained.reply, { kind: 'answer', questions: explained.questions, proposalId: proposal?.id }, now())
+        }
       }
 
       if (checkin) {

@@ -8,6 +8,7 @@ import { Hono } from 'hono'
 import { PROVIDERS } from '../../shared/config'
 import { addDays, todayKey } from '../../shared/dates'
 import type { SelfAnalysis } from '../../shared/types'
+import { loadAccountability } from '../agents/accountability'
 import { analyseSelf } from '../agents/analyst'
 import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
@@ -66,6 +67,8 @@ selfAnalysis.post('/', async (c) => {
     .prepare(`SELECT kind, day, note FROM checkins WHERE owner_sub = ? AND day >= ? ORDER BY created_at DESC LIMIT 20`)
     .bind(owner, addDays(todayKey(), -30))
     .all()
+  // The Progress Analyst reads the same consistency snapshot as Accountability.
+  const accountability = await loadAccountability(db, owner, { goals, tasks, habits })
 
   const recent = (notes.results as Row[])
     .map((row) => String(row.content ?? '').trim().slice(0, 400))
@@ -141,6 +144,7 @@ selfAnalysis.post('/', async (c) => {
   lines.push(
     `CHECK-INS IN THE LAST 30 DAYS: ${(checkins.results as Row[]).length}${(checkins.results as Row[]).length ? ` (most recent ${String((checkins.results as Row[])[0]?.day ?? 'unknown')})` : ' — none'}.`,
   )
+  lines.push(accountability.context)
   lines.push(`PLAN PROPOSALS WAITING FOR APPROVAL: ${Number(pending?.n ?? 0)}.`)
   if (recent.length) lines.push(`RECENT THINGS THEY WROTE:\n${recent.map((content) => `- ${content}`).join('\n')}`)
 
