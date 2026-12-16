@@ -154,6 +154,8 @@ export interface Brief {
   constraints: string[]
   resources: string[]
   success_metrics: string[]
+  /** Findings and source links fetched from the internet for this turn. */
+  research: string[]
   deadline: string | null
   priority: Priority
   horizon: Horizon

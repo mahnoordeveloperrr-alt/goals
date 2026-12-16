@@ -60,7 +60,7 @@ export function AssistantCard({
             <Bot className="size-4 text-accent" /> My assistant
           </h2>
           <p className="mt-1 text-[11.5px] text-faint">
-            One briefing a day: today's next step for your goals, what you are forgetting, and what to practise.
+            One briefing a day: today's next step for your goals, how to start it, what you are forgetting, and the smallest restart after a slip.
           </p>
         </div>
         <div className="flex items-center gap-2">

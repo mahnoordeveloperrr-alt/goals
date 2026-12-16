@@ -121,12 +121,19 @@ assistant.post('/', async (c) => {
     const milestone = nextMilestone(goal.id)
     const task = openTasks.find((entry) => entry.goalId === goal.id)
     const openCount = goal.counts.tasks - goal.counts.tasksDone
+    const lastDone = tasks
+      .filter((entry) => entry.goalId === goal.id && entry.status === 'done' && entry.completedAt)
+      .sort((a, b) => (b.completedAt ?? 0) - (a.completedAt ?? 0))[0]
+    const idleDays = lastDone?.completedAt ? Math.max(0, Math.floor((now() - lastDone.completedAt) / 86_400_000)) : null
+    const moved = lastDone
+      ? `last finished: ${idleDays === 0 ? 'today' : `${idleDays} day${idleDays === 1 ? '' : 's'} ago`}`
+      : 'nothing finished yet'
     const next = [
       step ? `next step: ${step.title}` : '',
       milestone ? `next milestone: ${milestone.title}${milestone.dueDate ? ` (due ${milestone.dueDate})` : ''}` : '',
       task ? `oldest open task: ${task.title}${task.dueDate ? ` (due ${task.dueDate})` : ''}` : '',
     ].filter(Boolean)
-    return `- ${goal.title} | ${goal.priority} | ${goal.progress}% | ${openCount} open task${openCount === 1 ? '' : 's'}${next.length ? ` | ${next.join(' | ')}` : ' | no next action recorded'}`
+    return `- ${goal.title} | ${goal.priority} | ${goal.progress}% | ${openCount} open task${openCount === 1 ? '' : 's'} | ${moved}${next.length ? ` | ${next.join(' | ')}` : ' | no next action recorded'}`
   }
   lines.push(active.length ? `HER ACTIVE GOALS, IN PRIORITY ORDER:\n${active.slice(0, 12).map(goalLine).join('\n')}` : 'HER ACTIVE GOALS: none.')
 

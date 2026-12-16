@@ -8,23 +8,25 @@ import type { Briefing, Nudge, NudgeKind } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
 import type { Env } from '../env'
 
-const MAX_TOKENS = 1_400
+const MAX_TOKENS = 2_000
 const KINDS: readonly NudgeKind[] = ['reminder', 'practice']
 
 const SYSTEM = `You are her personal agent inside Manzil, a goal-planning workspace. Your one job is to take her to her goals, one small step a day. Her day also runs on six phases: deen, career and earning, personality (communication and English), out-of-the-box skills (tennis, football, something new), health (exercise, food, sleep) and grooming (beauty, dressing).
 
-You receive today's date, her own lines about herself, her six phases for today and the last three days, her tasks (overdue, due today, due in the next three days, finished lately), her habits and where they broke, her active goals in priority order — each with the next action already recorded for it (next open roadmap step, next milestone, oldest open task) — and the lines she wrote about the girl she wants to become.
+You receive today's date, her own lines about herself, her six phases for today and the last three days, her tasks (overdue, due today, due in the next three days, finished lately), her habits and where they broke, her active goals in priority order — each with the next action already recorded for it (next open roadmap step, next milestone, oldest open task) and when it last moved — and the lines she wrote about the girl she wants to become.
 
 Write a short briefing, like a personal agent who knows her goals and her week:
 
 1. greeting — one sentence, second person, plain and warm. No praise and no lecture.
 2. nudges — 3 to 5 items in her own language. Every item names the exact thing from the data (goal title, roadmap step, milestone, task, habit or phase). Each item has a kind:
    - "reminder": something she is forgetting right now. An overdue task, a phase she has not ticked today that she usually keeps, a habit missed two days running, a goal that has not moved.
-   - "practice": what to do or practise TODAY toward a goal before it is needed. Pick an active goal and its recorded next action (the next step, milestone or task given with it) and say the smallest concrete thing she can start today that moves that goal. Say which goal it moves.
+   - "practice": what to do or practise TODAY toward a goal before it is needed. Pick an active goal and its recorded next action (the next step, milestone or task given with it) and say the smallest concrete thing she can start today that moves that goal. Teach by doing: the detail gives the first small how-to step (what to open, write, try or repeat, and for how long), not just the result. Say which goal it moves.
    - "goalTitle": for every nudge that moves a goal, copy that goal's exact title from the data. Use "" when the nudge is only about a habit or a phase.
 
 Rules:
 - At least TWO nudges must be goal actions that name a specific active goal by its exact title and one of its recorded next actions. A goal action names something she can start today, not a description of the goal.
+- Recover her: when a goal says "nothing finished yet" or its last finished task was 7 or more days ago, or a habit was missed two days running, include ONE nudge that names that exact goal or habit and gives the smallest 5 to 10 minute restart action for today. Say it as a restart, never as blame or failure.
+- Build the roadmap: when an active goal says "no next action recorded", include ONE reminder that names that goal with its exact goalTitle and asks her to tell you in Coach to build its roadmap.
 - Order by what matters most: overdue tasks first, then critical or high goals with 0% progress, then habits missed two days running, then the next goals in priority order.
 - At most ONE nudge about phases. Never repeat the same phase complaint in different words. When all six phases are open, mention at most one of them — her goals matter more.
 - At most ONE nudge about habits; name the exact habit from the data.
@@ -106,12 +108,12 @@ export async function writeBriefing(env: Env, input: { context: string; goals: {
     { role: 'system', content: SYSTEM },
     { role: 'user', content: `${input.context}\n\nReturn the JSON object now.` },
   ]
-  const run = (model: ReturnType<typeof modelFor>, extra?: string) =>
+  const run = (model: ReturnType<typeof modelFor>, extra?: string, opts?: { maxTokens?: number; effort?: 'low' | 'medium' }) =>
     generateText(env, {
       model,
       messages: extra ? [...base, { role: 'user', content: extra }] : base,
-      maxTokens: MAX_TOKENS,
-      effort: 'medium',
+      maxTokens: opts?.maxTokens ?? MAX_TOKENS,
+      effort: opts?.effort ?? 'medium',
       temperature: 0,
     })
   let model = modelFor(env, 'strategist')
@@ -120,7 +122,8 @@ export async function writeBriefing(env: Env, input: { context: string; goals: {
     raw = await run(model)
   } catch (error) {
     if (error instanceof AiError && error.code === 'truncated') {
-      raw = await run(model, 'Your previous answer was cut off. Return the same JSON again, compactly: one greeting and three nudges.')
+      // Reasoning tokens count against the budget; retry smaller with low effort.
+      raw = await run(model, 'Your previous answer was cut off. Return the same JSON again, compactly: one greeting and three nudges.', { maxTokens: 2_400, effort: 'low' })
     } else {
       const unavailable = error instanceof AiError && (error.code === 'model_unavailable' || error.code === 'model_not_allowed')
       const fallback = fallbackModel(env, model)
@@ -141,7 +144,7 @@ export async function writeBriefing(env: Env, input: { context: string; goals: {
         { role: 'user', content: 'That was not valid JSON in the required shape. Return only the JSON object, no prose and no code fences.' },
       ],
       maxTokens: MAX_TOKENS,
-      effort: 'medium',
+      effort: 'low',
       temperature: 0,
     })
     return linkGoals(parse(readObject(retry)), input.goals)

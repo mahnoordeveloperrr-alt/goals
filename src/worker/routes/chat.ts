@@ -11,6 +11,7 @@ import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, Proposal
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { planForEveryGoal } from '../agents/bulkPlan'
 import { explain, interpret, strategize } from '../agents/orchestrator'
+import { researchFor } from '../research'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
 import type { AppContext } from '../env'
 import {
@@ -108,6 +109,7 @@ function reviewBrief(goals: Goal[], memories: Memory[] = []): Brief {
     constraints: scheduling,
     resources: [],
     success_metrics: ['At least one dated task exists for each listed goal'],
+    research: [],
     deadline: null,
     priority: goals[0]?.priority ?? 'high',
     horizon: 'quarter',
@@ -119,7 +121,7 @@ const CHECKINS: Record<string, { title: string; instruction: string }> = {
   daily: {
     title: 'Daily check-in',
     instruction:
-      "It is the person's daily check-in. Ask about what they finished today, what got in the way, and whether tomorrow's work still fits their capacity. Keep it to two questions, and adjust the plan only if they confirm.",
+      "It is the person's daily check-in. Ask about what they finished today, what got in the way, and whether tomorrow's work still fits their capacity. Keep it to two questions, and adjust the plan only if they confirm. If a habit or goal has not moved in the last days, include one small 5-minute restart step for today from their recorded work — never blame.",
   },
   weekly: {
     title: 'Weekly check-in',
@@ -289,7 +291,8 @@ chat.post('/', async (c) => {
     try {
       await send({ type: 'stage', stage: 'understanding' })
       const context = await buildContext(db, owner)
-      const understanding = await interpret(c.env, { context, history, message: instruction })
+      const research = !checkin && !wantsGoals ? await researchFor(textOnly) : ''
+      const understanding = await interpret(c.env, { context, history, message: research ? `${instruction}\n\n${research}` : instruction })
       await remember(understanding.memory)
 
       // A task for every goal is planned from the goals themselves, so the
@@ -315,6 +318,7 @@ chat.post('/', async (c) => {
                 brief,
                 planningContext: await buildPlanningContext(db, owner),
                 focus: reviewGoals.map((goal) => goal.title),
+                research: research || undefined,
               })
         await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 

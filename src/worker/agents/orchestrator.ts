@@ -138,6 +138,7 @@ function parseBrief(value: unknown): Brief | null {
     constraints: list(raw.constraints, 6),
     resources: list(raw.resources, 6),
     success_metrics: list(raw.success_metrics, 4),
+    research: list(raw.research, 6, 280),
     deadline: dateOrNull(raw.deadline),
     priority: oneOf(raw.priority, PRIORITIES, 'medium'),
     horizon: oneOf(raw.horizon, HORIZONS, 'quarter'),
@@ -226,6 +227,7 @@ const briefText = (brief: Brief) =>
     `CONSTRAINTS: ${brief.constraints.join(' | ') || 'none stated'}`,
     `RESOURCES: ${brief.resources.join(' | ') || 'none stated'}`,
     `SUCCESS METRICS: ${brief.success_metrics.join(' | ') || 'not stated'}`,
+    `RESEARCH FROM THE WEB: ${brief.research.join(' | ') || 'none'}`,
     `DEADLINE: ${brief.deadline ?? 'none'}`,
     `PRIORITY: ${brief.priority}`,
     `HORIZON: ${brief.horizon}`,
@@ -280,12 +282,13 @@ export async function interpret(
 }
 
 /** Agent 2: turn the brief into dated, measurable work. */
-export async function strategize(env: Env, input: { brief: Brief; planningContext: string; focus?: string[] }): Promise<Strategy> {
+export async function strategize(env: Env, input: { brief: Brief; planningContext: string; focus?: string[]; research?: string }): Promise<Strategy> {
   const focus = input.focus?.filter(Boolean) ?? []
   const user = [
     `TODAY: ${todayKey()}`,
     `WORKSPACE STATE\n${input.planningContext}`,
     focus.length ? `FOCUS GOALS — the goals they asked about, in this order. Use these exact titles in goalTitle, one milestone each, and plan nothing outside this list:\n${focus.map((title, i) => `${i + 1}. ${title}`).join('\n')}` : '',
+    input.research ? input.research : '',
     `BRIEF FROM THE INTERPRETER\n${briefText(input.brief)}`,
     input.brief.assumptions.length ? `The plan may rest on these assumptions; do not silently contradict them: ${input.brief.assumptions.join('; ')}` : '',
     SCRIPT_RULE,
