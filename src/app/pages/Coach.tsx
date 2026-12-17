@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Brain, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Sparkles, Trash2, Zap } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, Brain, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Sparkles, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { AGENTS, INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
@@ -59,6 +59,8 @@ export function Coach() {
   const [dismissedCheckin, setDismissedCheckin] = useState(false)
   const checkins = useCheckins()
   const scroller = useRef<HTMLDivElement>(null)
+  const atBottomRef = useRef(true)
+  const [atBottom, setAtBottom] = useState(true)
   const toast = useToast()
   const aiReady = Boolean(me.data?.capabilities.ai)
   const messages = thread.data?.messages ?? []
@@ -85,9 +87,32 @@ export function Coach() {
   }, [thread.isError])
 
   useEffect(() => {
+    atBottomRef.current = true
+    setAtBottom(true)
     const el = scroller.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [messages.length, pending, threadId])
+  }, [threadId])
+
+  // Follow new messages only while the reader is at the bottom, so reading
+  // older messages is not interrupted.
+  useEffect(() => {
+    const el = scroller.current
+    if (el && (atBottomRef.current || pending)) el.scrollTop = el.scrollHeight
+  }, [messages.length, pending])
+
+  const onScroll = () => {
+    const el = scroller.current
+    if (!el) return
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    atBottomRef.current = near
+    setAtBottom(near)
+  }
+
+  const scrollToBottom = () => {
+    const el = scroller.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: 'auto' })
+  }
 
   useEffect(() => {
     if (thread.data?.thread.title) document.title = `${thread.data.thread.title} · Coach`
@@ -219,7 +244,8 @@ export function Coach() {
           </Button>
         </header>
 
-        <div ref={scroller} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={scroller} onScroll={onScroll} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto">
           {showCheckin && checkinKind && (
             <div className="mx-auto w-full max-w-[760px] px-4 pt-4 sm:px-6">
               <CheckinCard
@@ -236,7 +262,7 @@ export function Coach() {
               <Spinner />
             </div>
           ) : messages.length === 0 && !pending ? (
-            <EmptyCoach aiReady={aiReady} onSend={send} />
+            <EmptyCoach aiReady={aiReady} onSend={send} showCheckin={showCheckin} />
           ) : (
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6 sm:px-6">
               {messages.map((message) => (
@@ -269,6 +295,17 @@ export function Coach() {
             </div>
           )}
         </div>
+        {!atBottom && messages.length > 0 && (
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 py-1.5 text-[12px] font-medium text-fg shadow-card transition-colors hover:bg-surface-2"
+          >
+            <ArrowDown className="size-3.5" />
+            Latest
+          </button>
+        )}
+        </div>
 
         <div className="safe-bottom shrink-0 border-t border-line bg-bg/80 px-4 pb-4 pt-3 backdrop-blur sm:px-6">
           <div className="mx-auto w-full max-w-[760px]">
@@ -277,7 +314,7 @@ export function Coach() {
                 Today's limit of {me.data.usage.limit} turns is used. It resets {untilLabel(me.data.usage.resetsAt)}.
               </p>
             )}
-            <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Conversation mode">
+            <div className="mb-2 flex flex-wrap items-center gap-1" role="group" aria-label="Conversation mode">
               {CHAT_MODES.map((item) => {
                 const Icon = MODE_ICONS[item.key]
                 const active = mode === item.key
@@ -289,7 +326,7 @@ export function Coach() {
                     aria-pressed={active}
                     onClick={() => setMode(item.key)}
                     className={cx(
-                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[12px] font-medium transition-colors disabled:opacity-60',
                       active ? 'border-fg bg-fg text-bg' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-fg',
                     )}
                   >
@@ -298,8 +335,12 @@ export function Coach() {
                   </button>
                 )
               })}
+              <span className="ml-auto hidden items-start gap-1.5 text-[11.5px] leading-snug text-faint sm:flex sm:max-w-[46%]">
+                <ModeIcon className="mt-0.5 size-3.5 shrink-0" />
+                <span>{modeMeta?.hint}</span>
+              </span>
             </div>
-            <p className="mb-2 flex items-start gap-1.5 text-[11.5px] leading-snug text-faint">
+            <p className="mb-2 flex items-start gap-1.5 text-[11.5px] leading-snug text-faint sm:hidden">
               <ModeIcon className="mt-0.5 size-3.5 shrink-0" />
               <span>{modeMeta?.hint}</span>
             </p>
@@ -312,7 +353,7 @@ export function Coach() {
               placeholder={aiReady ? 'Say it the way you would say it out loud…' : 'Add an API key to start talking to the agents'}
               autoFocus
             />
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-[11.5px] text-faint">
+            <div className="mt-2 hidden flex-wrap items-center gap-2 text-[11.5px] text-faint sm:flex">
               <span>Enter to send · Shift+Enter for a new line</span>
               <span className="ml-auto flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-success" /> Confirmed
@@ -329,34 +370,28 @@ export function Coach() {
   )
 }
 
-function EmptyCoach({ aiReady, onSend }: { aiReady: boolean; onSend: (text: string, checkin?: 'daily' | 'weekly') => Promise<void> }) {
+function EmptyCoach({ aiReady, onSend, showCheckin }: { aiReady: boolean; onSend: (text: string, checkin?: 'daily' | 'weekly') => Promise<void>; showCheckin: boolean }) {
   return (
-    <div className="mx-auto w-full max-w-[760px] px-5 py-10 sm:px-8 sm:py-14">
+    <div className="mx-auto w-full max-w-[760px] px-5 pb-10 pt-7 sm:px-8 sm:pb-14 sm:pt-12">
       <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-accent">
         <Compass className="size-3.5" /> Manzil Core · six specialist agents
       </p>
-      <h1 className="mt-3 text-balance text-[30px] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-[38px]">What do you want to change?</h1>
-      <p className="mt-3 max-w-[62ch] text-[14px] leading-relaxed text-muted">
-        Say it the way you would to a friend: half-formed, with the constraints you actually have. Manzil Core routes it to the right agent — Interpreter to
-        understand you, Research to read sources, Planning to build the dates, Learning to teach, Accountability to restart after a slip, and Analysis to read
-        progress. They share one memory and one goal list. Nothing enters your workspace until you approve it.
-      </p>
-      <p className="mt-2 max-w-[62ch] text-[13px] leading-relaxed text-muted">
-        Choose a mode under the box when you want control: <strong className="font-medium text-fg">Think</strong> for decisions and confusion,{' '}
-        <strong className="font-medium text-fg">Research</strong> for real sources and fact checks,{' '}
-        <strong className="font-medium text-fg">Execution</strong> for plans, tasks and schedules — or leave Auto to pick.
+      <h1 className="mt-2.5 text-balance text-[27px] font-semibold leading-[1.1] tracking-[-0.03em] sm:text-[36px]">What do you want to change?</h1>
+      <p className="mt-2.5 max-w-[58ch] text-[13.5px] leading-relaxed text-muted sm:text-[14px]">
+        Say it in your own words, like you would to a friend. Manzil Core sends it to the right agent. Nothing changes in your workspace until you approve it.
       </p>
 
       {!aiReady && <SetupCard />}
 
-      <div className="mt-6 grid gap-2 sm:grid-cols-2">
+      <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.1em] text-faint">Try one of these</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {SUGGESTIONS.map((suggestion) => (
           <button
             key={suggestion}
             type="button"
             disabled={!aiReady}
             onClick={() => void onSend(suggestion)}
-            className="group flex items-start gap-2 rounded-card border border-line bg-surface px-3.5 py-3 text-left text-[13px] leading-snug shadow-card transition-colors hover:border-line-strong disabled:opacity-60"
+            className="group flex min-h-12 items-start gap-2 rounded-card border border-line bg-surface px-3.5 py-3 text-left text-[13px] leading-snug shadow-card transition-colors hover:border-line-strong disabled:opacity-60"
           >
             <span className="flex-1">{suggestion}</span>
             <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-faint transition-colors group-hover:text-fg" />
@@ -364,15 +399,17 @@ function EmptyCoach({ aiReady, onSend }: { aiReady: boolean; onSend: (text: stri
         ))}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={!aiReady} onClick={() => void onSend("Let's do my daily check-in.", 'daily')}>
-          Daily check-in
-        </Button>
-        <Button size="sm" disabled={!aiReady} onClick={() => void onSend("Let's do my weekly check-in.", 'weekly')}>
-          Weekly check-in
-        </Button>
-        <span className="text-[12px] text-faint">The agents already know your goals, open tasks and habits.</span>
-      </div>
+      {!showCheckin && (
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={!aiReady} onClick={() => void onSend("Let's do my daily check-in.", 'daily')}>
+            Daily check-in
+          </Button>
+          <Button size="sm" disabled={!aiReady} onClick={() => void onSend("Let's do my weekly check-in.", 'weekly')}>
+            Weekly check-in
+          </Button>
+          <span className="text-[12px] text-faint">The agents already know your goals, open tasks and habits.</span>
+        </div>
+      )}
     </div>
   )
 }

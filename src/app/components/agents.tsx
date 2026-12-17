@@ -218,7 +218,7 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
       )}
       {payload && (
         <>
-          <button type="button" onClick={() => setOpen((v) => !v)} className="mt-3 flex items-center gap-1 text-[12px] font-medium text-muted hover:text-fg">
+          <button type="button" onClick={() => setOpen((v) => !v)} className="mt-2 flex items-center gap-1 py-1 text-[12.5px] font-medium text-muted hover:text-fg">
             {open ? 'Hide' : 'Review'} the plan
             <ChevronDown className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
           </button>
@@ -286,6 +286,7 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
           <Button
             variant="primary"
             size="sm"
+            className="flex-1 sm:flex-none"
             loading={decide.isPending}
             onClick={() =>
               decide.mutate(
@@ -302,10 +303,10 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
           >
             Approve plan
           </Button>
-          <Button variant="ghost" size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: proposal.id, decision: 'reject' }, { onSuccess: () => toast('Plan dismissed. Nothing changed.') })}>
+          <Button variant="ghost" size="sm" className="flex-1 sm:flex-none" disabled={decide.isPending} onClick={() => decide.mutate({ id: proposal.id, decision: 'reject' }, { onSuccess: () => toast('Plan dismissed. Nothing changed.') })}>
             Not now
           </Button>
-          <span className="text-[11.5px] text-faint">Approving writes the goal, milestones and tasks.</span>
+          <span className="w-full text-[11.5px] text-faint sm:w-auto">Approving writes the goal, milestones and tasks.</span>
         </div>
       )}
     </div>

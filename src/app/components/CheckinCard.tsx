@@ -68,7 +68,7 @@ export function CheckinCard({ kind, streak, busy, onSend, onDismiss }: Props) {
       <div className="mt-3 grid gap-1.5 sm:grid-cols-3">
         {fields.map((field) => (
           <label key={field.key} className="block">
-            <span className="block text-[10.5px] font-medium uppercase tracking-[0.06em] text-faint">{field.label}</span>
+            <span className="block text-[11.5px] font-medium text-muted">{field.label}</span>
             <input
               value={values[field.key] ?? ''}
               onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
@@ -77,17 +77,17 @@ export function CheckinCard({ kind, streak, busy, onSend, onDismiss }: Props) {
               }}
               placeholder={field.placeholder}
               maxLength={300}
-              className="mt-1 h-8 w-full rounded-tile border border-line bg-surface px-2 text-[12.5px] outline-none placeholder:text-faint focus:border-line-strong"
+              className="mt-1 h-10 w-full rounded-tile border border-line-strong bg-surface px-2.5 text-[13px] outline-none placeholder:text-faint focus:border-fg/40"
             />
           </label>
         ))}
       </div>
 
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Button size="sm" loading={busy} onClick={submit}>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button loading={busy} onClick={submit} className="flex-1 sm:flex-none">
           {filled ? 'Send to the agents' : kind === 'daily' ? 'Ask me the questions' : 'Start the review'}
         </Button>
-        <button type="button" onClick={onDismiss} className="text-[11.5px] text-faint transition-colors hover:text-fg">
+        <button type="button" onClick={onDismiss} className="h-9 px-2 text-[12.5px] text-faint transition-colors hover:text-fg">
           Not now
         </button>
       </div>
