@@ -57,26 +57,13 @@ function PhaseRow({
           {item.done && <Check className="size-3.5" />}
         </button>
 
-        <div className="min-w-[150px] flex-1">
+        <div className="min-w-0 flex-1">
           <p className={cx('text-[13px] font-medium leading-snug', item.done && 'text-muted')}>{meta.label}</p>
           <p className="mt-0.5 text-[11px] text-faint">{meta.hint}</p>
           <p className="mt-0.5 text-[10.5px] text-muted">
             {countLabel(item.goals, 'goal')} · {countLabel(item.openTasks, 'open task')} · {countLabel(item.habits, 'habit')}
           </p>
         </div>
-
-        <Input
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={save}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur()
-          }}
-          maxLength={240}
-          placeholder="one line: what you did"
-          aria-label={`What you did for ${meta.label}`}
-          className="h-8 w-full text-[12px] sm:max-w-[220px]"
-        />
 
         <span className="flex items-center gap-1" title="Last 7 days">
           {item.last7.map((done, index) => (
@@ -96,6 +83,19 @@ function PhaseRow({
         >
           <ChevronDown className={cx('size-4 transition-transform', open && 'rotate-180')} />
         </button>
+
+        <Input
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={save}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+          }}
+          maxLength={240}
+          placeholder="one line: what you did"
+          aria-label={`What you did for ${meta.label}`}
+          className="h-8 w-full text-[12px] sm:max-w-[220px]"
+        />
       </div>
       {open && <PhasePanel phase={item.key} />}
     </div>

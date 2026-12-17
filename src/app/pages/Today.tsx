@@ -56,7 +56,7 @@ export function TodayPage() {
         title="Today"
         description="Tasks and habits for the day you pick. Tick a task or habit here and it updates everywhere."
         actions={
-          <div className="flex items-center gap-1">
+          <div className="flex w-full items-center gap-1 sm:w-auto">
             <Button variant="secondary" size="icon-sm" aria-label="Previous day" onClick={() => setSelected(addDays(selected, -1))}>
               <ChevronLeft />
             </Button>
@@ -67,7 +67,7 @@ export function TodayPage() {
               type="date"
               value={selected}
               onChange={(e) => e.target.value && setSelected(e.target.value)}
-              className="h-8 rounded-tile border border-line-strong bg-surface px-2 text-[12.5px] text-fg focus:border-fg/40 focus:outline-none focus:ring-[3px] focus:ring-fg/8"
+              className="h-8 min-w-0 flex-1 rounded-tile border border-line-strong bg-surface px-2 text-[12.5px] text-fg focus:border-fg/40 focus:outline-none focus:ring-[3px] focus:ring-fg/8 sm:flex-none sm:w-[150px]"
               aria-label="Pick a date"
             />
             <Button variant="secondary" size="icon-sm" aria-label="Next day" onClick={() => setSelected(addDays(selected, 1))}>
