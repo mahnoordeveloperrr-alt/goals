@@ -115,7 +115,7 @@ export function Shell() {
           You're offline. Cached conversations are still readable.
         </div>
       )}
-      <aside className="hidden w-[236px] shrink-0 flex-col border-r border-line bg-bg md:flex">
+      <aside className="hidden min-h-0 w-[236px] shrink-0 flex-col border-r border-line bg-bg md:flex">
         <Sidebar />
       </aside>
       <AnimatePresence>
@@ -130,7 +130,7 @@ export function Shell() {
             onMouseDown={() => setDrawer(false)}
           >
             <motion.aside
-              className="absolute inset-y-0 left-0 flex w-[280px] flex-col bg-bg shadow-dialog"
+              className="absolute inset-y-0 left-0 flex min-h-0 w-[280px] flex-col bg-bg shadow-dialog"
               initial={{ x: -40, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: -40, opacity: 0 }}
@@ -178,7 +178,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
   const name = me?.user.name ?? me?.user.email ?? 'You'
   return (
     <>
-      <div className="flex h-[62px] items-center justify-between px-4">
+      <div className="flex h-[62px] shrink-0 items-center justify-between px-4">
         <Logo />
         {onClose && (
           <Button variant="ghost" size="icon-sm" aria-label="Close menu" onClick={onClose}>
@@ -187,6 +187,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         )}
       </div>
 
+      <div className="scrollbar-thin flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain">
       <div className="px-3 pb-3">
         <button
           type="button"
@@ -252,6 +253,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
           </span>
           <SettingsIcon className="size-4 text-faint" />
         </NavLink>
+      </div>
       </div>
     </>
   )
