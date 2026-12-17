@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { MONTHS, addDays, parseDay, shortDate, startOfWeek, todayKey } from '../../shared/dates'
 import type { Milestone, Period, PlanBucket, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, EmptyState, Input, Progress, Segmented, useToast } from '../components/ui'
+import { Button, EmptyState, Input, LoadError, Progress, Segmented, useToast } from '../components/ui'
 import { useCreateTask, usePlan, useUpdateTask } from '../lib/api'
 import { goalPlan } from '../lib/format'
 import { TaskRow } from './GoalDetail'
@@ -40,7 +40,7 @@ function rangeLabel(period: Period, start: string, end: string): string {
 export function PlanPage() {
   const [period, setPeriod] = useState<Period>('week')
   const [anchor, setAnchor] = useState(todayKey())
-  const { data, isLoading } = usePlan(period, anchor)
+  const { data, isLoading, isError, refetch } = usePlan(period, anchor)
   const buckets = data?.buckets ?? []
   const tasks = buckets.reduce((count, bucket) => count + bucket.tasks.length, 0)
   const milestones = buckets.reduce((count, bucket) => count + bucket.milestones.length, 0)
@@ -83,6 +83,8 @@ export function PlanPage() {
               <div key={i} className="h-40 animate-pulse rounded-card bg-surface-2/60" />
             ))}
           </div>
+        ) : isError && !data ? (
+          <LoadError onRetry={() => void refetch()} />
         ) : (
           <div className={cx('grid gap-3', period === 'week' ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-2 xl:grid-cols-3')}>
             {buckets.map((bucket) => (
@@ -91,7 +93,7 @@ export function PlanPage() {
           </div>
         )}
 
-        {!isLoading && buckets.length === 0 && <EmptyState title="Nothing in this range" description="Move to another period, or add a task to a day." />}
+        {!isLoading && !isError && buckets.length === 0 && <EmptyState title="Nothing in this range" description="Move to another period, or add a task to a day." />}
 
         {inPlay.length > 0 && (
           <section className="mt-8">

@@ -18,7 +18,13 @@ import { AdvancedPage } from './pages/Advanced'
 import { RadarPage } from './pages/Radar'
 import { Settings } from './pages/Settings'
 
-const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
+const client = new QueryClient({
+  defaultOptions: {
+    // A flaky phone connection should not turn into an empty-looking workspace:
+    // retry twice, and refresh when the app comes back to the foreground.
+    queries: { retry: 2, refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 15_000 },
+  },
+})
 
 export function App() {
   return (

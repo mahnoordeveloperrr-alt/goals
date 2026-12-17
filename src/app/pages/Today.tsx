@@ -7,14 +7,14 @@ import { PageBody, PageHeader } from '../components/Shell'
 import { AssistantCard } from '../components/Assistant'
 import { GrowthTree } from '../components/GrowthTree'
 import { PhasesCard } from '../components/Phases'
-import { Badge, Button, EmptyState, useToast } from '../components/ui'
+import { Badge, Button, EmptyState, LoadError, useToast } from '../components/ui'
 import { useAssistant, useBriefMe, useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
 
 export function TodayPage() {
-  const { data: timeline, isLoading: tasksLoading } = useTimeline()
-  const { data: habitsData, isLoading: habitsLoading } = useHabits()
+  const { data: timeline, isLoading: tasksLoading, isError: tasksError, refetch: refetchTasks } = useTimeline()
+  const { data: habitsData, isLoading: habitsLoading, isError: habitsError, refetch: refetchHabits } = useHabits()
   const updateTask = useUpdateTask()
   const toggleHabit = useToggleHabit()
   const overview = useOverview()
@@ -111,11 +111,22 @@ export function TodayPage() {
               <div key={i} className="h-16 animate-pulse rounded-card bg-surface-2/60" />
             ))}
           </div>
+        ) : (tasksError && !timeline) || (habitsError && !habitsData) ? (
+          <LoadError
+            onRetry={() => {
+              void refetchTasks()
+              void refetchHabits()
+            }}
+          />
         ) : tasks.length === 0 && habits.length === 0 ? (
           <EmptyState
             icon={<Target />}
             title="Nothing due on this day"
-            description="No tasks are due on this day and you have no habits yet. Add work in the Coach or on a goal's page."
+            description={
+              (overview.data?.stats.openTasks ?? 0) > 0
+                ? `No tasks are due on this day. You still have ${overview.data?.stats.openTasks} open tasks on other dates — see the Plan or Timeline page.`
+                : 'No tasks are due on this day and you have no habits yet. Add work in the Coach or on a goal\'s page.'
+            }
           />
         ) : (
           <div className="space-y-6">

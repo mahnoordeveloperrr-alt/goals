@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 
 import { addDays, parseDay, shortDate, startOfWeek, todayKey, weekLabel } from '../../shared/dates'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, EmptyState, useToast } from '../components/ui'
+import { Button, EmptyState, LoadError, useToast } from '../components/ui'
 import { useTimeline, useUpdateTask } from '../lib/api'
 import { cx } from '../lib/cx'
 
@@ -24,7 +24,7 @@ type Item = {
 }
 
 export function TimelinePage() {
-  const { data, isLoading } = useTimeline()
+  const { data, isLoading, isError, refetch } = useTimeline()
   const update = useUpdateTask()
   const toast = useToast()
   const [start, setStart] = useState(rangeStart())
@@ -78,6 +78,17 @@ export function TimelinePage() {
         <PageHeader title="Timeline" description="Every goal's milestones and tasks on one shared timeline." />
         <PageBody>
           <div className="h-64 animate-pulse rounded-card bg-surface-2/60" />
+        </PageBody>
+      </>
+    )
+  }
+
+  if (isError && !data) {
+    return (
+      <>
+        <PageHeader title="Timeline" description="Every goal's milestones and tasks on one shared timeline." />
+        <PageBody>
+          <LoadError onRetry={() => void refetch()} />
         </PageBody>
       </>
     )

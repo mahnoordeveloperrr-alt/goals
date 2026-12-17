@@ -41,7 +41,7 @@ export function Settings() {
               </Badge>
             </div>
             <p className="mt-4 rounded-tile bg-surface-2/70 px-3 py-2 text-[12px] leading-relaxed text-muted">
-              No login required. Your workspace data is stored locally in this browser's database.
+              No login required. Your workspace data is saved in the Manzil database on the server, so it stays the same on every device that opens this app.
             </p>
           </Card>
 

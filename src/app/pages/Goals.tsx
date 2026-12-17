@@ -6,7 +6,7 @@ import { shortDate } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Goal, PhaseKey, Priority } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, Dialog, EmptyState, Field, Input, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
+import { Button, Dialog, EmptyState, Field, Input, LoadError, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
 import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, goalPlan, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
@@ -24,7 +24,7 @@ const PRIORITY_GROUP: Record<Priority, { label: string; band: string; dot: strin
 }
 
 export function Goals() {
-  const { data, isLoading } = useGoals()
+  const { data, isLoading, isError, refetch } = useGoals()
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
   const [prefill, setPrefill] = useState('')
@@ -175,6 +175,8 @@ export function Goals() {
               <div key={i} className="h-[178px] animate-pulse rounded-card bg-surface-2/60" />
             ))}
           </div>
+        ) : isError && !data ? (
+          <LoadError onRetry={() => void refetch()} />
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={<Target />}

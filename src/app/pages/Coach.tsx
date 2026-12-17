@@ -480,7 +480,7 @@ function ThreadRail({
   onNew: () => void
   mobile?: boolean
 }) {
-  const { data, isLoading } = useThreads()
+  const { data, isLoading, isError, refetch } = useThreads()
   const remove = useDeleteThread()
   const renameThread = useRenameThread()
   const toast = useToast()
@@ -515,7 +515,15 @@ function ThreadRail({
       <nav className="scrollbar-thin min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-2 py-3">
         {searching && search.isLoading && <p className="px-2 py-4 text-[12.5px] text-faint">Searching…</p>}
         {!searching && isLoading && <p className="px-2 py-4 text-[12.5px] text-faint">Loading…</p>}
-        {!searching && !isLoading && items.length === 0 && <p className="px-2 py-4 text-[12.5px] leading-relaxed text-faint">Your conversations with the Interpreter will appear here.</p>}
+        {!searching && isError && !data && (
+          <p className="px-2 py-4 text-[12.5px] leading-relaxed text-faint">
+            Conversations did not load.{' '}
+            <button type="button" onClick={() => void refetch()} className="font-medium text-accent underline underline-offset-2">
+              Try again
+            </button>
+          </p>
+        )}
+        {!searching && !isLoading && !isError && items.length === 0 && <p className="px-2 py-4 text-[12.5px] leading-relaxed text-faint">Your conversations with the Interpreter will appear here.</p>}
         {searching && !search.isLoading && list.length === 0 && <p className="px-2 py-4 text-[12.5px] text-faint">No matches.</p>}
         {searching ? (
           <ul className="space-y-0.5">

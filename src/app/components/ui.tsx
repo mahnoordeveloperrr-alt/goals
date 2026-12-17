@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Loader2, X } from 'lucide-react'
+import { ChevronDown, Loader2, RefreshCw, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { cx } from '../lib/cx'
@@ -357,6 +357,23 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
       <h3 className="text-[14.5px] font-semibold">{title}</h3>
       {description && <p className="mx-auto mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-muted">{description}</p>}
       {action && <div className="mt-5 flex justify-center">{action}</div>}
+    </div>
+  )
+}
+
+/** Shown when a fetch fails: the saved data is safe, the page just could not read it yet. */
+export function LoadError({ message, onRetry, className }: { message?: string; onRetry?: () => void; className?: string }) {
+  return (
+    <div role="alert" className={cx('rounded-card border border-danger/25 bg-danger-soft/60 px-5 py-8 text-center', className)}>
+      <p className="text-[14px] font-semibold text-danger">Your data did not load</p>
+      <p className="mx-auto mt-1.5 max-w-[46ch] text-[13px] leading-relaxed text-muted">
+        {message ?? 'The connection dropped before the server answered. Your saved data is safe — try again.'}
+      </p>
+      {onRetry && (
+        <Button className="mt-4" size="sm" onClick={onRetry}>
+          <RefreshCw className="size-3.5" /> Try again
+        </Button>
+      )}
     </div>
   )
 }

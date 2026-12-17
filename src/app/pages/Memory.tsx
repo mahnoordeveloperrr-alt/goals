@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 
 import type { Confidence, MemoryKind } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, Field, Input, Select, Textarea, useToast } from '../components/ui'
+import { Badge, Button, Card, Field, Input, LoadError, Select, Textarea, useToast } from '../components/ui'
 import { useAddMemory, useDeleteMemory, useMemory, useSaveProfile } from '../lib/api'
 import { cx } from '../lib/cx'
 
@@ -18,7 +18,7 @@ const KIND_STYLE: Record<string, string> = {
 }
 
 export function MemoryPage() {
-  const { data, isLoading } = useMemory()
+  const { data, isLoading, isError, refetch } = useMemory()
   const saveProfile = useSaveProfile()
   const addMemory = useAddMemory()
   const deleteMemory = useDeleteMemory()
@@ -45,6 +45,10 @@ export function MemoryPage() {
         description="What the Interpreter knows about you before you type anything. It never blends an inference into a fact."
       />
       <PageBody>
+        {isError && !data ? (
+          <LoadError onRetry={() => void refetch()} />
+        ) : (
+          <>
         <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
           <Card className="p-4">
             <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
@@ -151,6 +155,8 @@ export function MemoryPage() {
         </div>
 
         {isLoading && <p className="mt-4 text-[12.5px] text-faint">Loading your memory…</p>}
+          </>
+        )}
       </PageBody>
     </>
   )

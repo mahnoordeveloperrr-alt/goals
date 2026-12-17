@@ -3,14 +3,25 @@ import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Card, EmptyState, Progress, Stat } from '../components/ui'
+import { Badge, Card, EmptyState, LoadError, Progress, Stat } from '../components/ui'
 import { useOverview, useUpdateTask } from '../lib/api'
 import { CATEGORY_TONE } from '../lib/format'
 import { TaskRow } from './GoalDetail'
 
 export function Insights() {
-  const { data, isLoading } = useOverview()
+  const { data, isLoading, isError, refetch } = useOverview()
   const update = useUpdateTask()
+
+  if (isError && !data) {
+    return (
+      <>
+        <PageHeader title="Insights" description="Progress, measured from the work you actually completed." />
+        <PageBody>
+          <LoadError onRetry={() => void refetch()} />
+        </PageBody>
+      </>
+    )
+  }
 
   if (isLoading || !data) {
     return (

@@ -6,7 +6,7 @@ import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Habit, HabitStep, PhaseKey } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, useToast } from '../components/ui'
+import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadError, Progress, Select, useToast } from '../components/ui'
 import {
   useAddHabitStep,
   useCreateHabit,
@@ -21,7 +21,7 @@ import {
 import { cx } from '../lib/cx'
 
 export function Habits() {
-  const { data, isLoading } = useHabits()
+  const { data, isLoading, isError, refetch } = useHabits()
   const [creating, setCreating] = useState(false)
   const [initialPhase, setInitialPhase] = useState<PhaseKey | ''>('')
   const [params, setParams] = useSearchParams()
@@ -101,6 +101,8 @@ export function Habits() {
               <div key={i} className="h-24 animate-pulse rounded-card bg-surface-2/60" />
             ))}
           </div>
+        ) : isError && !data ? (
+          <LoadError onRetry={() => void refetch()} />
         ) : items.length === 0 ? (
           <EmptyState
             icon={<Repeat />}
