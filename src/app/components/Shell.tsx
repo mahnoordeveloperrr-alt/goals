@@ -43,6 +43,7 @@ import { startNewConversation } from '../lib/coach'
 import { cx } from '../lib/cx'
 import { CheerBar } from './Mascot'
 import { Avatar, Button } from './ui'
+import { ThemeToggle } from './ThemeToggle'
 import { InstallPrompt } from './InstallPrompt'
 import { BottomNav } from './BottomNav'
 
@@ -159,6 +160,7 @@ export function Shell() {
             <MenuIcon />
           </Button>
           <Logo size={24} />
+          <ThemeToggle />
           <span className="ml-auto" />
           <Button
             variant="ghost"
@@ -268,6 +270,10 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         </div>
       </details>
 
+      <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
+        <ThemeToggle />
+        <span className="text-[11px] text-faint">Appearance</span>
+      </div>
       <div className="border-t border-line p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <NavLink
           to="/settings"
