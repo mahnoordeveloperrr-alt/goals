@@ -179,7 +179,7 @@ export function Coach() {
       {railOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <button type="button" aria-label="Close conversations" className="absolute inset-0 bg-fg/30" onClick={() => setRailOpen(false)} />
-          <div className="relative flex h-full w-[280px] max-w-[85%] flex-col bg-bg shadow-dialog">
+          <div className="relative flex h-full min-h-0 w-[280px] max-w-[85%] flex-col bg-bg shadow-dialog">
             <ThreadRail
               mobile
               activeId={threadId}
@@ -456,7 +456,7 @@ function ThreadRail({
   const searching = query.trim().length > 1
   const list = searching ? (search.data?.items ?? []) : items
   return (
-    <aside className={mobile ? 'flex h-full w-full flex-col bg-bg' : 'hidden w-[236px] shrink-0 flex-col border-r border-line bg-bg lg:flex'}>
+    <aside className={mobile ? 'flex h-full min-h-0 w-full flex-col bg-bg' : 'hidden min-h-0 w-[236px] shrink-0 flex-col border-r border-line bg-bg lg:flex'}>
       <div className="flex h-[58px] items-center gap-2 border-b border-line px-3">
         <p className="flex-1 text-[12.5px] font-semibold">Conversations</p>
         <Button variant="ghost" size="icon-sm" aria-label="New conversation" onClick={onNew}>
@@ -475,7 +475,7 @@ function ThreadRail({
           />
         </div>
       </div>
-      <nav className="scrollbar-thin flex-1 overflow-y-auto px-2 py-3">
+      <nav className="scrollbar-thin min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-2 py-3">
         {searching && search.isLoading && <p className="px-2 py-4 text-[12.5px] text-faint">Searching…</p>}
         {!searching && isLoading && <p className="px-2 py-4 text-[12.5px] text-faint">Loading…</p>}
         {!searching && !isLoading && items.length === 0 && <p className="px-2 py-4 text-[12.5px] leading-relaxed text-faint">Your conversations with the Interpreter will appear here.</p>}
@@ -610,7 +610,7 @@ function ThreadRail({
 
 function AgentPanel({ brief, strategy }: { brief: Brief | null; strategy: Strategy | null }) {
   return (
-    <aside className="hidden w-[312px] shrink-0 flex-col border-l border-line bg-bg xl:flex">
+    <aside className="hidden min-h-0 w-[312px] shrink-0 flex-col border-l border-line bg-bg xl:flex">
       <div className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line px-4">
         <div className="min-w-0 flex-1">
           <p className="text-[12.5px] font-semibold">Manzil Core</p>
@@ -620,7 +620,7 @@ function AgentPanel({ brief, strategy }: { brief: Brief | null; strategy: Strate
           <span className="size-1.5 rounded-full bg-success" /> live
         </Badge>
       </div>
-      <div className="scrollbar-thin flex-1 space-y-3 overflow-y-auto p-3.5">
+      <div className="scrollbar-thin min-h-0 flex-1 touch-pan-y space-y-3 overflow-y-auto overscroll-contain p-3.5">
         {!brief && !strategy ? (
           <div className="space-y-3">
             <p className="text-[12.5px] leading-relaxed text-muted">
