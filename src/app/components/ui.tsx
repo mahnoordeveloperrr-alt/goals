@@ -320,7 +320,7 @@ export function Progress({ value, tone = 'accent', className }: { value: number;
 
 export function Segmented<T extends string>({ value, onChange, options, className }: { value: T; onChange: (value: T) => void; options: { value: T; label: string }[]; className?: string }) {
   return (
-    <div className={cx('inline-flex rounded-control bg-surface-2 p-0.5', className)} role="tablist">
+    <div className={cx('inline-flex max-w-full overflow-x-auto rounded-control bg-surface-2 p-0.5', className)} role="tablist">
       {options.map((option) => (
         <button
           key={option.value}
@@ -329,7 +329,7 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
           aria-selected={value === option.value}
           onClick={() => onChange(option.value)}
           className={cx(
-            'h-7 rounded-[10px] px-2.5 text-[12.5px] font-medium transition-colors',
+            'h-7 shrink-0 whitespace-nowrap rounded-[10px] px-2.5 text-[12.5px] font-medium transition-colors',
             value === option.value ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg',
           )}
         >

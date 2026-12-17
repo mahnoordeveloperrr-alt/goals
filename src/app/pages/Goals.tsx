@@ -84,11 +84,11 @@ export function Goals() {
         description="Every goal here was either approved by you from a plan, or written by you directly. Progress is measured from the work, not guessed."
         actions={
           <>
-            <Button onClick={() => setBulkOpen(true)} disabled={activeCount === 0} title="Make one task for each active goal">
+            <Button className="flex-1 sm:flex-none" onClick={() => setBulkOpen(true)} disabled={activeCount === 0} title="Make one task for each active goal">
               <ListChecks className="size-4" />
               Goals to tasks
             </Button>
-            <Button variant="primary" onClick={() => setCreating(true)}>
+            <Button className="flex-1 sm:flex-none" variant="primary" onClick={() => setCreating(true)}>
               <Plus className="size-4" />
               New goal
             </Button>
@@ -164,7 +164,7 @@ export function Goals() {
               { value: 'all', label: 'All' },
             ]}
           />
-          <span className="text-[12px] text-faint">
+          <span className="text-[12px] text-faint sm:ml-0">
             {filtered.length} {searching ? 'found' : 'shown'}
           </span>
         </div>
@@ -192,6 +192,10 @@ export function Goals() {
               items.length === 0 ? (
                 <Button onClick={() => setCreating(true)}>
                   <Plus className="size-4" /> Create one manually
+                </Button>
+              ) : !searching ? (
+                <Button onClick={() => setCreating(true)}>
+                  <Plus className="size-4" /> New goal
                 </Button>
               ) : undefined
             }
