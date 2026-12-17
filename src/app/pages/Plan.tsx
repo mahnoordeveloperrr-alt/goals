@@ -55,7 +55,7 @@ export function PlanPage() {
         actions={
           <>
             <Segmented value={period} onChange={setPeriod} options={PERIODS} />
-            <div className="flex items-center gap-1">
+            <div className="flex w-full items-center gap-1 sm:w-auto">
               <Button variant="secondary" size="icon-sm" aria-label="Previous period" onClick={() => setAnchor(shift(period, anchor, -1))}>
                 <ChevronLeft />
               </Button>

@@ -121,7 +121,7 @@ export function TimelinePage() {
         description="A week-by-week view of every goal's milestones and tasks. Click a task to mark it done."
         actions={
           <>
-            <div className="flex items-center gap-1">
+            <div className="flex w-full items-center gap-1 sm:w-auto">
               <Button variant="secondary" size="icon-sm" aria-label="Previous" onClick={() => setStart(addDays(start, -7 * 4))}>
                 <ChevronLeft />
               </Button>
