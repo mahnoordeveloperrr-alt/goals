@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { aiConfigured } from './ai'
 import { authMode, requireUser } from './auth'
-import { errorText, requireDb, schemaProblems } from './db'
+import { ensureSchema, errorText, requireDb, schemaProblems } from './db'
 import type { AppContext, Env } from './env'
 import { account } from './routes/account'
 import { advanced } from './routes/advanced'
@@ -12,6 +12,7 @@ import { skills } from './routes/skills'
 import { chat } from './routes/chat'
 import { checkins } from './routes/checkins'
 import { push } from './routes/push'
+import { radar } from './routes/radar'
 import { digest } from './routes/digest'
 import { girl } from './routes/girl'
 import { goals } from './routes/goals'
@@ -22,6 +23,7 @@ import { insights } from './routes/plan'
 import { proposals } from './routes/proposals'
 import { tasks } from './routes/tasks'
 import { threads } from './routes/threads'
+import { runScheduledTick } from './radarRun'
 
 const app = new Hono<AppContext>()
 
@@ -65,6 +67,7 @@ api.route('/girl', girl)
 api.route('/phases', phases)
 api.route('/assistant', assistant)
 api.route('/advanced', advanced)
+api.route('/radar', radar)
 api.route('/threads', threads)
 api.route('/chat', chat)
 api.route('/checkins', checkins)
@@ -72,6 +75,25 @@ api.route('/push', push)
 api.route('/digest', digest)
 api.route('/proposals', proposals)
 api.route('/', insights)
+// Scheduled tick, callable by cron with the shared secret. Runs due World Radar
+// scans and sends Web Push for new alerts, check-ins and deadline warnings.
+app.post('/api/cron/tick', async (c) => {
+  const secret = c.env.CRON_SECRET
+  if (!secret) return c.json({ error: 'not_configured', message: 'Set CRON_SECRET as a Worker secret to enable scheduled ticks.' }, 503)
+  const provided = c.req.header('x-cron-secret') ?? ''
+  let matches = provided.length === secret.length
+  if (matches) {
+    let diff = 0
+    for (let i = 0; i < secret.length; i += 1) diff |= provided.charCodeAt(i) ^ secret.charCodeAt(i)
+    matches = diff === 0
+  }
+  if (!matches) return c.json({ error: 'forbidden' }, 403)
+  if (!c.env.DB) return c.json({ error: 'database_missing' }, 503)
+  await ensureSchema(c.env.DB)
+  const result = await runScheduledTick(c.env)
+  return c.json({ ok: true, ...result })
+})
+
 app.route('/api', api)
 
 app.onError((error, c) => {
@@ -83,5 +105,8 @@ app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'Not found
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return Promise.resolve(app.fetch(request, env, ctx))
+  },
+  scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): void {
+    ctx.waitUntil(runScheduledTick(env).catch((error) => console.warn('Scheduled tick failed', errorText(error))))
   },
 }

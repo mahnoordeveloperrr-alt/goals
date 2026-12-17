@@ -159,6 +159,26 @@ assistant.post('/', async (c) => {
   lines.push(accountability.context)
 
   try {
+    const radarRows = await db
+      .prepare(
+        `SELECT level, title, why FROM radar_alerts WHERE owner_sub = ? AND status = 'active'
+         ORDER BY CASE level WHEN 'act_now' THEN 0 WHEN 'prepare' THEN 1 ELSE 2 END, risk_score DESC LIMIT 3`,
+      )
+      .bind(owner)
+      .all()
+    const radarAlerts = radarRows.results as Row[]
+    if (radarAlerts.length) {
+      lines.push(
+        `WORLD RADAR ALERTS (verified from real public sources; mention only if relevant today):\n${radarAlerts
+          .map((row) => `- [${String(row.level)}] ${String(row.title)}: ${String(row.why ?? '').slice(0, 200)}`)
+          .join('\n')}`,
+      )
+    }
+  } catch {
+    /* radar tables may not exist before the first radar visit; the briefing still works */
+  }
+
+  try {
     const draft = await writeBriefing(c.env, {
       context: lines.join('\n\n'),
       goals: active.map((goal) => ({ id: goal.id, title: goal.title })),

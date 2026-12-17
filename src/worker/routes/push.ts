@@ -3,14 +3,16 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import type { AppContext } from '../env'
 import { now } from '../db'
+import { pushConfigured, sendPushToOwner } from '../push'
 
 export const push = new Hono<AppContext>()
 
-// VAPID public key. In production this should come from env; for now a
-// generated key. Set VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY as secrets.
-const VAPID_PUBLIC = 'BHMs_1vT1hMKBz0NjTgzmQFAkF4ZfQwhK2VK3wWraNFLpnQhFT_fcNthF1nZwdeHrALPLHLISFUG6_764eNuiPk'
-
-push.get('/vapid-key', (c) => c.json({ publicKey: VAPID_PUBLIC }))
+// The public key the browser subscribes with comes from Worker secrets. When it
+// is missing, the client knows background push is not set up yet.
+push.get('/vapid-key', (c) => {
+  const publicKey = c.env.VAPID_PUBLIC_KEY ?? ''
+  return privateJson(c, { publicKey, configured: pushConfigured(c.env) })
+})
 
 push.post('/subscribe', async (c) => {
   const user = c.get('user')
@@ -43,8 +45,16 @@ push.post('/test', async (c) => {
   const user = c.get('user')
   if (!user) return c.json({ error: 'Unauthorized' }, 401)
   const db = c.get('db')
-  const rows = await db.prepare(`SELECT endpoint FROM push_subscriptions WHERE owner_sub = ?`).bind(user.sub).all()
-  const endpoints = (rows.results as { endpoint: string }[]).map((r) => r.endpoint)
-  // Best-effort: just return count; actual push sending requires VAPID signing.
-  return privateJson(c, { subscribed: endpoints.length, note: 'Push sending requires VAPID private key. Use the browser Notification API for local reminders.' })
+  const result = await sendPushToOwner(c.env, db, user.sub, {
+    title: 'Manzil — test notification',
+    body: 'Background push is working. Manzil can now warn you when the app is closed.',
+    url: '/radar',
+    tag: 'manzil-test',
+  })
+  return privateJson(c, {
+    ...result,
+    note: result.configured
+      ? `${result.sent} notification${result.sent === 1 ? '' : 's'} sent.`
+      : 'Push is not configured. Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY as Worker secrets.',
+  })
 })

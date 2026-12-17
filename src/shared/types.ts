@@ -1,6 +1,7 @@
 // Types shared by the Worker (src/worker) and the app (src/app).
 
 import type { ProviderId } from './config'
+import type { RadarCategory, RadarLevel } from './radar'
 
 export type GoalStatus = 'active' | 'paused' | 'achieved' | 'dropped' | 'archived'
 export type Priority = 'low' | 'medium' | 'high' | 'critical'
@@ -752,6 +753,139 @@ export interface DecisionResult {
   sources: { title: string; url: string }[]
   confidence: number
   createdAt: number
+}
+
+// --- World Radar -----------------------------------------------------------
+
+/** Five dimensions, each 0 to 100. */
+export interface RadarScores {
+  relevance: number
+  severity: number
+  probability: number
+  urgency: number
+  confidence: number
+}
+
+/** One real source behind an alert, with the dates the source shows. */
+export interface RadarEvidence {
+  title: string
+  url: string
+  source: string
+  snippet: string
+  /** Publication date as shown by the source, or "not stated". */
+  published: string
+  /** Event or deadline date as shown by the source, or "not stated". */
+  eventDate: string
+}
+
+/** A concrete plan change the person can approve after an alert. */
+export interface RadarAdaptation {
+  id: string
+  kind: 'task' | 'milestone' | 'step'
+  goalId: string
+  goalTitle: string
+  title: string
+  detail: string
+  dueDate: string | null
+  reason: string
+}
+
+export interface RadarAlert {
+  id: string
+  category: RadarCategory
+  level: RadarLevel
+  title: string
+  summary: string
+  /** Why this matters for this person's own goals. */
+  why: string
+  /** What could happen to the current plan or earning. */
+  impact: string
+  scores: RadarScores
+  /** Weighted risk from the five dimensions, 0 to 100. */
+  riskScore: number
+  evidence: RadarEvidence[]
+  solutions: string[]
+  adaptations: RadarAdaptation[]
+  /** Adaptations she already approved and added to her plan. */
+  appliedAdaptationIds: string[]
+  status: 'active' | 'dismissed' | 'applied'
+  notifiedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export interface RadarSettings {
+  location: string
+  industries: string
+  focus: string
+  categories: RadarCategory[]
+  updatedAt: number | null
+}
+
+export interface RadarCategoryCoverage {
+  key: RadarCategory
+  label: string
+  selected: boolean
+  monitored: boolean
+  queries: number
+  results: number
+  reason: string
+}
+
+export interface RadarScanSummary {
+  id: string
+  startedAt: number
+  finishedAt: number | null
+  status: 'ok' | 'failed' | 'running'
+  trigger: 'manual' | 'schedule' | 'app_open'
+  queries: string[]
+  sourcesChecked: number
+  resultsFound: number
+  alertsFound: number
+  newAlerts: number
+  summary: string
+  error: string
+}
+
+export interface RadarCoverage {
+  categories: RadarCategoryCoverage[]
+  sources: string[]
+  queries: number
+  results: number
+  nextScanAfter: number | null
+  disclaimer: string
+}
+
+/** One proactive check from her own progress, not from the news. */
+export interface ProactiveTrigger {
+  id: string
+  trigger: string
+  title: string
+  detail: string
+  response: string
+  tone: 'info' | 'warning' | 'danger' | 'success'
+  actionLabel: string
+  actionTo: string
+}
+
+export interface RadarBoard {
+  today: string
+  alerts: RadarAlert[]
+  appliedCount: number
+  dismissedCount: number
+  proactive: ProactiveTrigger[]
+  settings: RadarSettings
+  coverage: RadarCoverage
+  lastScan: RadarScanSummary | null
+  push: { configured: boolean; subscriptions: number; cronConfigured: boolean }
+  disclaimer: string
+}
+
+export interface RadarScanResult {
+  scan: RadarScanSummary
+  alerts: RadarAlert[]
+  newAlerts: number
+  updatedAlerts: number
 }
 
 /** Server-sent events on POST /api/chat. */

@@ -256,6 +256,61 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS task_moves_owner ON task_moves(owner_sub, created_at DESC)`,
+  // World Radar: what she watches, every scan, and every filtered threat alert.
+  `CREATE TABLE IF NOT EXISTS radar_settings (
+    owner_sub TEXT PRIMARY KEY,
+    location TEXT NOT NULL DEFAULT 'Pakistan',
+    industries TEXT NOT NULL DEFAULT '',
+    focus TEXT NOT NULL DEFAULT '',
+    categories TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS radar_scans (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    status TEXT NOT NULL DEFAULT 'running',
+    trigger TEXT NOT NULL DEFAULT 'manual',
+    queries TEXT NOT NULL DEFAULT '[]',
+    sources TEXT NOT NULL DEFAULT '[]',
+    coverage TEXT NOT NULL DEFAULT '[]',
+    results_found INTEGER NOT NULL DEFAULT 0,
+    alerts_found INTEGER NOT NULL DEFAULT 0,
+    new_alerts INTEGER NOT NULL DEFAULT 0,
+    summary TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS radar_scans_owner ON radar_scans(owner_sub, started_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS radar_alerts (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    category TEXT NOT NULL,
+    level TEXT NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    impact TEXT NOT NULL DEFAULT '',
+    scores TEXT NOT NULL DEFAULT '{}',
+    risk_score REAL NOT NULL DEFAULT 0,
+    evidence TEXT NOT NULL DEFAULT '[]',
+    solutions TEXT NOT NULL DEFAULT '[]',
+    adaptations TEXT NOT NULL DEFAULT '[]',
+    applied_ids TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'active',
+    notified_at INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS radar_alerts_owner ON radar_alerts(owner_sub, status, updated_at DESC)`,
+  // One row per push already sent, so the scheduler never repeats it the same day.
+  `CREATE TABLE IF NOT EXISTS push_log (
+    owner_sub TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    day TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, kind, day)
+  )`,
 ]
 
 /**

@@ -10,6 +10,7 @@ import {
   Menu as MenuIcon,
   MessageSquare,
   Plus,
+  Radar,
   Repeat,
   Settings as SettingsIcon,
   Sparkles,
@@ -52,6 +53,7 @@ const NAV = [
   { to: '/timeline', label: 'Timeline', icon: CalendarRange },
   { to: '/habits', label: 'Habits', icon: Repeat },
   { to: '/insights', label: 'Insights', icon: BarChart3 },
+  { to: '/radar', label: 'World Radar', icon: Radar },
   { to: '/advanced', label: 'Advanced', icon: Gauge },
   { to: '/memory', label: 'Memory', icon: Brain },
   { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
@@ -101,6 +103,11 @@ export function Shell() {
     scheduleTaskReminders(overview.today ?? [])
     scheduleHabitReminders(overview.habits ?? [])
   }, [overview])
+  // Quiet background check: the server scans only when the last World Radar scan
+  // is over 6 hours old, so opening the app keeps monitoring fresh.
+  useEffect(() => {
+    fetch('/api/radar/tick', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => undefined)
+  }, [])
   return (
     <div className="relative flex h-dvh overflow-hidden">
       {!online && (

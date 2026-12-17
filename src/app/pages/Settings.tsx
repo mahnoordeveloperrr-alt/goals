@@ -179,8 +179,7 @@ export function Settings() {
               </Button>
             </div>
             <p className="mt-2 text-[11.5px] leading-relaxed text-faint">
-              True background push requires the VAPID private key. Store it as{' '}
-              <code className="rounded bg-surface-2 px-1">VAPID_PRIVATE_KEY</code> in Sites → Secrets, then redeploy.
+              Background push uses the VAPID keys stored as Worker secrets and the scheduled check. When they are missing, Manzil still shows reminders while the app is open.
             </p>
           </Card>
 

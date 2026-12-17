@@ -23,6 +23,13 @@ export interface Env {
   FREEBUFF_CLIENT_ID?: string
   FREEBUFF_ISSUER?: string
   APP_ORIGIN?: string
+  // Web Push keys: VAPID_PUBLIC_KEY is the 65-byte public point, VAPID_PRIVATE_KEY
+  // the 32-byte private key (both base64url). VAPID_SUBJECT is a mailto: or URL.
+  VAPID_PUBLIC_KEY?: string
+  VAPID_PRIVATE_KEY?: string
+  VAPID_SUBJECT?: string
+  // Shared secret for the scheduled tick endpoint (/api/cron/tick).
+  CRON_SECRET?: string
 }
 
 export type Variables = {

@@ -26,6 +26,9 @@ import type {
   Plan,
   Profile,
   Proposal,
+  RadarBoard,
+  RadarScanResult,
+  RadarSettings,
   ResourceResult,
   SelfAnalysis,
   Skill,
@@ -76,7 +79,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['advanced'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -621,6 +624,49 @@ export function useRunFailureAnalysis() {
   return useMutation({
     mutationFn: () => api<{ report: FailureReport }>('/advanced/failure-analysis', { method: 'POST', json: {} }),
     onSuccess: ({ report }) => client.setQueryData(['failure-analysis'], { report }),
+  })
+}
+
+// --- World Radar ----------------------------------------------------------
+
+export const useRadar = () =>
+  useQuery({ queryKey: ['radar'], queryFn: () => api<RadarBoard>('/radar'), refetchInterval: 60_000 })
+
+export function useRunRadarScan() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<RadarScanResult>('/radar/scan', { method: 'POST', json: {} }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['radar'] })
+      void client.invalidateQueries({ queryKey: ['assistant'] })
+      void client.invalidateQueries({ queryKey: ['advanced'] })
+    },
+  })
+}
+
+export function useSaveRadarSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Pick<RadarSettings, 'location' | 'industries' | 'focus' | 'categories'>) =>
+      api<{ settings: RadarSettings }>('/radar/settings', { method: 'PUT', json: input }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['radar'] }),
+  })
+}
+
+export function useDismissRadarAlert() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<{ ok: true }>(`/radar/alerts/${id}/dismiss`, { method: 'POST', json: {} }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ['radar'] }),
+  })
+}
+
+export function useApplyRadarAlert() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, ids }: { id: string; ids: string[] }) =>
+      api<{ ok: true; added: number; skipped: number }>(`/radar/alerts/${id}/apply`, { method: 'POST', json: { ids } }),
+    onSuccess: () => refresh(client, [['radar'], ['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['advanced'], ['phases'], ['phase']]),
   })
 }
 
