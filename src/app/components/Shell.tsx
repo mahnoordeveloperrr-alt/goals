@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   CalendarDays,
   CalendarRange,
+  ChevronDown,
   Gauge,
   Menu as MenuIcon,
   MessageSquare,
@@ -45,19 +46,29 @@ import { Avatar, Button } from './ui'
 import { InstallPrompt } from './InstallPrompt'
 import { BottomNav } from './BottomNav'
 
-const NAV = [
-  { to: '/', label: 'Coach', icon: MessageSquare, end: true },
-  { to: '/goals', label: 'Goals', icon: Target },
-  { to: '/today', label: 'Today', icon: CalendarCheck },
-  { to: '/plan', label: 'Plan', icon: CalendarDays },
-  { to: '/timeline', label: 'Timeline', icon: CalendarRange },
-  { to: '/habits', label: 'Habits', icon: Repeat },
-  { to: '/insights', label: 'Insights', icon: BarChart3 },
-  { to: '/radar', label: 'World Radar', icon: Radar },
-  { to: '/advanced', label: 'Advanced', icon: Gauge },
-  { to: '/memory', label: 'Memory', icon: Brain },
-  { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
-  { to: '/skills', label: 'Skills', icon: Award },
+const NAV_GROUPS = [
+  {
+    label: 'Daily',
+    items: [
+      { to: '/', label: 'Coach', icon: MessageSquare, end: true },
+      { to: '/goals', label: 'Goals', icon: Target },
+      { to: '/today', label: 'Today', icon: CalendarCheck },
+      { to: '/plan', label: 'Plan', icon: CalendarDays },
+      { to: '/timeline', label: 'Timeline', icon: CalendarRange },
+      { to: '/habits', label: 'Habits', icon: Repeat },
+    ],
+  },
+  {
+    label: 'Grow',
+    items: [
+      { to: '/insights', label: 'Insights', icon: BarChart3 },
+      { to: '/radar', label: 'World Radar', icon: Radar },
+      { to: '/advanced', label: 'Advanced', icon: Gauge },
+      { to: '/memory', label: 'Memory', icon: Brain },
+      { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
+      { to: '/skills', label: 'Skills', icon: Award },
+    ],
+  },
 ]
 
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
@@ -188,61 +199,85 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
       </div>
 
       <div className="scrollbar-thin flex min-h-0 flex-1 touch-pan-y flex-col overflow-y-auto overscroll-contain">
-      <div className="px-3 pb-3">
+      <div className="px-3 pb-1 pt-1">
         <button
           type="button"
           onClick={() => startNewConversation()}
-          className="flex h-9 w-full items-center gap-2 rounded-control border border-line-strong bg-surface px-3 text-[13px] font-medium shadow-card transition-colors hover:bg-surface-2"
+          className="flex h-10 w-full items-center justify-center gap-2 rounded-control border border-line-strong bg-surface px-3 text-[13.5px] font-medium text-fg shadow-card transition-colors hover:bg-surface-2 active:scale-[0.99]"
         >
           <Plus className="size-4" />
           New conversation
         </button>
       </div>
 
-      <nav className="flex-1 space-y-0.5 px-3" aria-label="Workspace">
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) =>
-              cx(
-                'flex h-9 items-center gap-2.5 rounded-control px-3 text-[13.5px] transition-colors',
-                isActive ? 'bg-surface font-medium text-fg shadow-card' : 'text-muted hover:bg-surface hover:text-fg',
-              )
-            }
-          >
-            <item.icon className="size-4 shrink-0" />
-            <span className="flex-1">{item.label}</span>
-            {item.to === '/' && pending > 0 && (
-              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-bg">{pending}</span>
-            )}
-          </NavLink>
+      <nav className="flex-1 px-3 pb-3" aria-label="Workspace">
+        {NAV_GROUPS.map((group) => (
+          <section key={group.label}>
+            <h2 className="px-3 pb-1 pt-4 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-faint">{group.label}</h2>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    onClick={onClose}
+                    className={({ isActive }) =>
+                      cx(
+                        'group flex h-10 items-center gap-3 rounded-control border px-3 text-[14px] transition-colors',
+                        isActive
+                          ? 'border-line bg-surface font-medium text-fg shadow-card'
+                          : 'border-transparent text-muted hover:bg-surface hover:text-fg',
+                      )
+                    }
+                  >
+                    {({ isActive }) => (
+                      <>
+                        <item.icon className={cx('size-[17px] shrink-0', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {item.to === '/' && pending > 0 && (
+                          <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-bg">{pending}</span>
+                        )}
+                      </>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
       </nav>
 
-      <div className="mx-3 mb-3 rounded-tile bg-surface-2/70 p-3">
-        <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">The loop</p>
-        <div className="mt-2 space-y-1.5 text-[11.5px] leading-snug text-muted">
+      <details className="group mx-3 mb-3 rounded-tile border border-line bg-surface-2/60">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-tile px-3 py-2.5 text-[12px] font-semibold text-muted select-none hover:text-fg [&::-webkit-details-marker]:hidden">
+          How Manzil works
+          <ChevronDown className="size-3.5 shrink-0 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-1.5 border-t border-line px-3 py-2.5 text-[11.5px] leading-snug text-muted">
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">1</span>
+            <span className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">1</span>
             {INTERPRETER.name} understands you
           </p>
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">2</span>
+            <span className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-fg text-[9px] font-bold text-bg">2</span>
             {STRATEGIST.name} builds the plan
           </p>
           <p className="flex items-center gap-1.5">
-            <span className="grid size-4 place-items-center rounded-[5px] bg-accent text-[9px] font-bold text-bg">✓</span>
+            <span className="grid size-4 shrink-0 place-items-center rounded-[5px] bg-accent text-[9px] font-bold text-bg">✓</span>
             You approve what changes
           </p>
         </div>
-      </div>
+      </details>
 
-      <div className="border-t border-line p-3">
+      <div className="border-t border-line p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <NavLink
           to="/settings"
-          className={({ isActive }) => cx('flex h-11 items-center gap-2.5 rounded-control px-2 transition-colors', isActive ? 'bg-surface shadow-card' : 'hover:bg-surface')}
+          onClick={onClose}
+          className={({ isActive }) =>
+            cx(
+              'flex h-12 items-center gap-2.5 rounded-control border px-2.5 transition-colors',
+              isActive ? 'border-line bg-surface shadow-card' : 'border-transparent hover:bg-surface',
+            )
+          }
         >
           {me && <Avatar name={name} src={me.user.picture} size={28} />}
           <span className="min-w-0 flex-1">
