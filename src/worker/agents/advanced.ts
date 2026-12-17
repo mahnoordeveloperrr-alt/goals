@@ -2,6 +2,7 @@
 // failure analysis and decision support. Each one reads only recorded data or
 // real web results, returns structured JSON, and never executes external actions.
 
+import { DECISION_PRINCIPLES } from '../../shared/decision'
 import { SAFETY_RULE } from '../../shared/safety'
 import type {
   BreakdownStep,
@@ -30,7 +31,7 @@ async function askJson(
   opts: { system: string; user: string; maxTokens?: number; role?: 'interpreter' | 'strategist'; effort?: Effort; message: string },
 ): Promise<Record<string, unknown>> {
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${opts.system}\n\n${SAFETY_RULE}` },
+    { role: 'system', content: `${opts.system}\n\n${SAFETY_RULE}\n\n${DECISION_PRINCIPLES}` },
     { role: 'user', content: `${opts.user}\n\nReturn the JSON object now.` },
   ]
   let model = modelFor(env, opts.role ?? 'strategist')

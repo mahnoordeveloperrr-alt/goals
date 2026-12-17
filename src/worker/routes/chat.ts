@@ -6,15 +6,17 @@ import { Hono } from 'hono'
 import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
+import { isChatMode, type ChatMode } from '../../shared/decision'
 import { todayKey } from '../../shared/dates'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { loadAccountability, recover } from '../agents/accountability'
 import { planForEveryGoal } from '../agents/bulkPlan'
-import { coreRoute } from '../agents/core'
+import { coreRoute, looksLikeDecision } from '../agents/core'
 import { explain, interpret, strategize } from '../agents/orchestrator'
-import { researchFor } from '../agents/researcher'
+import { researchBlock, researchFor } from '../agents/researcher'
 import { teach } from '../agents/teacher'
+import { needsExternalFacts, researchAnswer, think } from '../agents/thinker'
 import { dayRange, id, now, titleFrom, turnsToday } from '../db'
 import type { AppContext } from '../env'
 import {
@@ -144,7 +146,7 @@ const busy = (owner: string) => {
   return false
 }
 
-type Input = { threadId?: unknown; content?: unknown; checkin?: unknown }
+type Input = { threadId?: unknown; content?: unknown; checkin?: unknown; mode?: unknown }
 type Row = Record<string, unknown>
 
 chat.post('/', async (c) => {
@@ -157,6 +159,7 @@ chat.post('/', async (c) => {
   if (busy(owner)) return c.json({ error: 'busy', message: 'The agents are still working on your last message.' }, 429)
 
   const input = await c.req.json<Input>().catch(() => ({}) as Input)
+  const requestedMode: ChatMode = isChatMode(input.mode) ? input.mode : 'auto'
   const checkin = typeof input.checkin === 'string' && CHECKINS[input.checkin] ? (input.checkin as 'daily' | 'weekly') : null
   const answers = typeof input.content === 'string' ? input.content.replace(/\r\n?/g, '\n').trim() : ''
   // A check-in opened from the card carries the person's own answers; the one
@@ -293,17 +296,43 @@ chat.post('/', async (c) => {
 
     try {
       const context = await buildContext(db, owner)
-      // Manzil Core routes the turn to one specialist. Reviews, adjustments and
-      // check-ins stay in the planning loop; recovery and teaching go straight
-      // to their own agents; everything else uses the Interpreter and Strategist.
-      const route = checkin || wantsGoals ? 'turn' : coreRoute(textOnly)
+      // Think and Research modes never change the workspace. Auto picks Think
+      // for a decision/confusion question; everything else stays on the
+      // Interpreter -> Strategist execution loop.
+      const mode: ChatMode = checkin
+        ? 'execution'
+        : requestedMode === 'auto'
+          ? wantsGoals
+            ? 'execution'
+            : looksLikeDecision(textOnly)
+              ? 'think'
+              : 'execution'
+          : requestedMode
       let message = instruction
       if (checkin) {
         const accountability = await loadAccountability(db, owner)
         message = `${instruction}\n\n${accountability.context}`
       }
 
-      if (route === 'recover') {
+      if (mode === 'think' || mode === 'research') {
+        // Research Mode always fetches real sources. Think Mode fetches them when
+        // the question depends on external facts (deadlines, fees, policies).
+        const shouldFetch = mode === 'research' || needsExternalFacts(textOnly)
+        if (mode === 'research') await send({ type: 'stage', stage: 'researching' })
+        else await send({ type: 'stage', stage: 'thinking' })
+        const research = shouldFetch ? await researchBlock(textOnly, mode === 'research' ? 6 : 5) : ''
+        if (mode === 'research') await send({ type: 'stage', stage: 'analysing' })
+        const result =
+          mode === 'research'
+            ? await researchAnswer(c.env, { context, history, message: textOnly, research })
+            : await think(c.env, { context, history, message: textOnly, research })
+        await insert('interpreter', result.reply, { kind: 'answer', questions: result.questions }, now())
+      } else {
+        // Manzil Core routes the turn to one specialist. Reviews, adjustments and
+        // check-ins stay in the planning loop; recovery and teaching go straight
+        // to their own agents; everything else uses the Interpreter and Strategist.
+        const route = checkin || wantsGoals ? 'turn' : coreRoute(textOnly)
+        if (route === 'recover') {
         await send({ type: 'stage', stage: 'recovering' })
         const accountability = await loadAccountability(db, owner)
         const reply = await recover(c.env, { context, accountability: accountability.context, history, message: textOnly })
@@ -374,6 +403,7 @@ chat.post('/', async (c) => {
 
           await insert('interpreter', explained.reply, { kind: 'answer', questions: explained.questions, proposalId: proposal?.id }, now())
         }
+      }
       }
 
       if (checkin) {

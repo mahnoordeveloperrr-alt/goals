@@ -82,6 +82,39 @@ function parseDuckDuckGo(html: string, limit: number): SearchResult[] {
   return results
 }
 
+/** Bing's RSS web results give real general-web pages (official sites first) without an API key. */
+async function bingWeb(query: string, limit: number): Promise<SearchResult[]> {
+  try {
+    const response = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(query)}&format=RSS&setlang=en&cc=PK`, {
+      headers: { 'user-agent': UA, accept: 'application/rss+xml,text/xml,application/xml' },
+      signal: AbortSignal.timeout(7_000),
+    })
+    if (!response.ok) return []
+    const xml = await response.text()
+    const results: SearchResult[] = []
+    const seen = new Set<string>()
+    for (const block of xml.split(/<item>/i).slice(1)) {
+      if (results.length >= limit) break
+      const rawLink = block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] ?? ''
+      const title = decode(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? '')
+      const snippet = decode(block.match(/<description>([\s\S]*?)<\/description>/i)?.[1] ?? '')
+      let url = ''
+      try {
+        const parsed = new URL(decode(rawLink))
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') url = parsed.toString().slice(0, 300)
+      } catch {
+        url = ''
+      }
+      if (!url || !title || seen.has(url)) continue
+      seen.add(url)
+      results.push({ title: title.slice(0, 140), url, snippet: snippet.slice(0, 240) })
+    }
+    return results
+  } catch {
+    return []
+  }
+}
+
 async function duckDuckGo(query: string, limit: number): Promise<SearchResult[]> {
   try {
     const response = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
@@ -280,28 +313,50 @@ async function readPage(url: string): Promise<string> {
   }
 }
 
+const QUERY_FILLER = new Set([
+  'kya', 'hai', 'hain', 'ho', 'hoon', 'mein', 'me', 'main', 'ka', 'ki', 'ke', 'ko', 'se', 'par', 'aur', 'ya', 'liye', 'abhi',
+  'karo', 'karun', 'karna', 'karein', 'kaise', 'kaunsi', 'kaunsa', 'konsi', 'konsa', 'batao', 'mujhe', 'mujhy', 'mera', 'meri', 'mere',
+  'vs', 'versus', 'compare', 'comparison', 'plz', 'please', 'want', 'need', 'find', 'tell', 'give', 'show',
+  'what', 'which', 'how', 'should', 'i', 'my', 'is', 'are', 'the', 'a', 'an', 'of', 'to', 'for', 'and', 'in', 'on', 'about', 'with', 'from', 'can', 'do', 'does',
+])
+
+/** A compact search query: long natural messages become six key terms, with acronyms and names first. */
 function queryFrom(text: string): string {
-  return text
+  const clean = text
     .replace(/!\[[^\]]*\]\(data:[^)]+\)/g, ' ')
     .replace(/\[video:[^\]]*\]\(data:[^)]+\)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 200)
+  if (!clean) return ''
+  const unique: string[] = []
+  for (const token of clean.split(/[\s,.;:!?()"'/+]+/)) {
+    if (!token || QUERY_FILLER.has(token.toLowerCase())) continue
+    if (!unique.some((seen) => seen.toLowerCase() === token.toLowerCase())) unique.push(token)
+  }
+  if (!unique.length) return clean.slice(0, 180)
+  const acronyms = unique.filter((token) => /[A-Z]{2,}/.test(token))
+  const names = unique.filter((token) => !acronyms.includes(token) && /^[A-Z]/.test(token))
+  const rest = unique.filter((token) => !acronyms.includes(token) && !names.includes(token))
+  return [...acronyms, ...names, ...rest].slice(0, 6).join(' ').slice(0, 180)
 }
 
 /** Search the web for a topic and return merged, real results only. */
 export async function searchResults(base: string, limit = 5): Promise<SearchResult[]> {
   const clean = base.replace(/\s+/g, ' ').trim().slice(0, 180)
   if (!clean) return []
-  const queries = [clean, `${clean} documentation tutorial`, `${clean} best free resources`].slice(0, 3).map((query) => query.slice(0, 210))
-  const batches = await Promise.all(queries.map((query) => duckDuckGo(query, 4)))
-  const merged: SearchResult[] = []
-  const seen = new Set<string>()
-  for (const batch of batches) {
-    for (const result of batch) {
-      if (seen.has(result.url) || merged.length >= limit) continue
-      seen.add(result.url)
-      merged.push(result)
+  const merged = await bingWeb(clean, limit)
+  const seen = new Set(merged.map((result) => result.url))
+  // Only fall back to DuckDuckGo when Bing returned too few real pages; fewer
+  // parallel outbound calls also keeps the Worker's connection pool healthy.
+  if (merged.length < Math.min(limit, 4)) {
+    const queries = [clean, `${clean} official`, `${clean} comparison`].slice(0, 3).map((query) => query.slice(0, 210))
+    const batches = await Promise.all(queries.map((query) => duckDuckGo(query, 4)))
+    for (const batch of batches) {
+      for (const result of batch) {
+        if (seen.has(result.url) || merged.length >= limit) continue
+        seen.add(result.url)
+        merged.push(result)
+      }
     }
   }
   if (merged.length < Math.min(limit, 5)) {

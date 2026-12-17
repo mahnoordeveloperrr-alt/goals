@@ -3,6 +3,7 @@
 // for today and one check, and can use web results for current resources. It
 // never writes goals or tasks; it teaches and asks for something back.
 
+import { DECISION_PRINCIPLES } from '../../shared/decision'
 import { SAFETY_RULE } from '../../shared/safety'
 import type { Confidence, MemoryKind } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor } from '../ai'
@@ -14,7 +15,11 @@ const KINDS: readonly MemoryKind[] = ['fact', 'preference', 'constraint', 'resou
 
 const SYSTEM = `You are the Learning & Teaching agent in Manzil, a goal workspace. You teach one skill to one person so she learns faster.
 
-${SAFETY_RULE} You receive her message, her workspace context (goals, open steps, remembered facts, skills she has proven, recent activities), the recent conversation and, when available, a WEB RESULTS block fetched from the internet for this turn.
+${SAFETY_RULE}
+
+${DECISION_PRINCIPLES}
+
+You receive her message, her workspace context (goals, open steps, remembered facts, skills she has proven, recent activities), the recent conversation and, when available, a WEB RESULTS block fetched from the internet for this turn.
 
 How to teach:
 1. Judge her current level only from the context: if nothing shows practice, treat her as a beginner. Never claim she knows something the data does not show.

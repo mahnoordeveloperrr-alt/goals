@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, Brain, Compass, KeyRound, MessageSquare, Pencil, Plus, Search, Sparkles, Trash2, Zap } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { AGENTS, INTERPRETER, PROVIDERS, STRATEGIST, SUGGESTIONS } from '../../shared/config'
+import { CHAT_MODES, type ChatMode } from '../../shared/decision'
 import { dayAndTime, dayGroup, untilLabel } from '../lib/format'
 import type { Brief, ChatStage, CheckinKind, Message, Strategy } from '../../shared/types'
 import { BriefCard, ProposalCard, StageLine, StrategyCard } from '../components/agents'
@@ -19,9 +20,18 @@ const STAGE_LABEL: Record<ChatStage, string> = {
   understanding: INTERPRETER.name,
   strategizing: STRATEGIST.name,
   explaining: INTERPRETER.name,
-  researching: 'Research agent',
+  researching: 'Research Mode',
+  thinking: 'Think Mode',
+  analysing: 'Research Mode',
   teaching: 'Learning agent',
   recovering: 'Accountability agent',
+}
+
+const MODE_ICONS: Record<ChatMode, typeof Sparkles> = {
+  auto: Sparkles,
+  think: Brain,
+  research: Search,
+  execution: Zap,
 }
 
 function currentThreadFromUrl(): string | null {
@@ -43,6 +53,7 @@ export function Coach() {
   const [railOpen, setRailOpen] = useState(false)
   const thread = useThread(threadId)
   const [draft, setDraft] = useState(() => new URLSearchParams(window.location.search).get('draft') ?? '')
+  const [mode, setMode] = useState<ChatMode>('auto')
   const [pending, setPending] = useState<{ content: string; stage: ChatStage } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dismissedCheckin, setDismissedCheckin] = useState(false)
@@ -52,6 +63,8 @@ export function Coach() {
   const aiReady = Boolean(me.data?.capabilities.ai)
   const messages = thread.data?.messages ?? []
   const proposals = thread.data?.proposals ?? []
+  const modeMeta = CHAT_MODES.find((item) => item.key === mode) ?? CHAT_MODES[0]!
+  const ModeIcon = MODE_ICONS[mode]
 
   useEffect(() => {
     return onNewConversation(() => {
@@ -101,11 +114,12 @@ export function Coach() {
     }
     setError(null)
     setDraft('')
-    setPending({ content: checkin ? `Start my ${checkin} check-in` : display, stage: 'understanding' })
+    const initialStage: ChatStage = checkin ? 'understanding' : mode === 'research' ? 'researching' : mode === 'think' ? 'thinking' : 'understanding'
+    setPending({ content: checkin ? `Start my ${checkin} check-in` : display, stage: initialStage })
     const activeThread = threadId
     try {
       await streamChat(
-        { threadId: activeThread ?? undefined, content, checkin },
+        { threadId: activeThread ?? undefined, content, checkin, mode: checkin ? undefined : mode },
         {
           signal: new AbortController().signal,
           onEvent: (event) => {
@@ -263,6 +277,32 @@ export function Coach() {
                 Today's limit of {me.data.usage.limit} turns is used. It resets {untilLabel(me.data.usage.resetsAt)}.
               </p>
             )}
+            <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Conversation mode">
+              {CHAT_MODES.map((item) => {
+                const Icon = MODE_ICONS[item.key]
+                const active = mode === item.key
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={Boolean(pending)}
+                    aria-pressed={active}
+                    onClick={() => setMode(item.key)}
+                    className={cx(
+                      'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] font-medium transition-colors disabled:opacity-60',
+                      active ? 'border-fg bg-fg text-bg' : 'border-line bg-surface text-muted hover:border-line-strong hover:text-fg',
+                    )}
+                  >
+                    <Icon className="size-3.5" />
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mb-2 flex items-start gap-1.5 text-[11.5px] leading-snug text-faint">
+              <ModeIcon className="mt-0.5 size-3.5 shrink-0" />
+              <span>{modeMeta?.hint}</span>
+            </p>
             <Composer
               value={draft}
               onChange={setDraft}
@@ -300,6 +340,11 @@ function EmptyCoach({ aiReady, onSend }: { aiReady: boolean; onSend: (text: stri
         Say it the way you would to a friend: half-formed, with the constraints you actually have. Manzil Core routes it to the right agent — Interpreter to
         understand you, Research to read sources, Planning to build the dates, Learning to teach, Accountability to restart after a slip, and Analysis to read
         progress. They share one memory and one goal list. Nothing enters your workspace until you approve it.
+      </p>
+      <p className="mt-2 max-w-[62ch] text-[13px] leading-relaxed text-muted">
+        Choose a mode under the box when you want control: <strong className="font-medium text-fg">Think</strong> for decisions and confusion,{' '}
+        <strong className="font-medium text-fg">Research</strong> for real sources and fact checks,{' '}
+        <strong className="font-medium text-fg">Execution</strong> for plans, tasks and schedules — or leave Auto to pick.
       </p>
 
       {!aiReady && <SetupCard />}

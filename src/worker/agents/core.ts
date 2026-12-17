@@ -22,6 +22,25 @@ const TEACH: RegExp[] = [
   /\b(seekhna\s+hai|seekhni\s+hai|sikhna\s+hai|sikhni\s+hai|learn\s+karna\s+hai|i\s+want\s+to\s+learn|how\s+(do|can)\s+i\s+(learn|get\s+good))\b/i,
 ]
 
+/** A problem, confusion, comparison or life decision that needs thinking before planning. */
+const DECISION: RegExp[] = [
+  /\b(confus(ed|ion)?|decision|decide|which\s+(one|option|is\s+better)|compare|comparison|better\s+option|choose\s+between|trade[\s-]?off|priorit(y|ies)|main\s+question|dilemma)\b/i,
+  /\b(should\s+i|what\s+should\s+i\s+(do|choose)|how\s+(do|can)\s+i\s+(choose|decide|balance|manage\s+(all|both|everything))|help\s+me\s+(decide|choose|think))\b/i,
+  /\b(regular|university|college|degree|study|padhai|job|work|business|freelanc\w*|career)\b.{0,60}\b(vs\.?|versus|ya|or)\b.{0,60}\b(home|private|online|distance|regular|job|work|business|freelanc\w*|career|university|college|study|padhai)\b/i,
+  /\b(kaunsa|kaunsi|konsa|konsi|kya\s+karun|kya\s+karna\s+chahiye|kya\s+choose\s+karun|kaise\s+(choose|decide|manage|balance)|mujhe\s+samajh\s+nahi|confused\s+hoon|confusion\s+hai|dono\s+kaise|teeno(n)?\s+(priorit|cheez|goal)|priorit(y|ies)\s+(kaise|set|manage))\b/i,
+  /\b(dono|both)\b.{0,50}\b(compare|kaise\s+manage|kaise\s+balance|kaun\s+better|kya\s+choose)\b/i,
+]
+
+const PLAN_COMMAND = /\b(plan\s+(bana|banao|bana\s*do|banado|do)|task\s*(s)?\s+(bana|banao|add|do)|schedule\s+(kar|karo|do)|roadmap\s+(bana|banao)|goal\s+(bana|banao|add))\b/i
+
+/** True when the message is a decision, comparison or confusion, not an execution command. */
+export function looksLikeDecision(text: string): boolean {
+  const clean = text.trim()
+  if (clean.length < 8) return false
+  if (PLAN_COMMAND.test(clean)) return false
+  return DECISION.some((pattern) => pattern.test(clean))
+}
+
 /** Pick the specialist that should own this turn. */
 export function coreRoute(text: string): CoreRoute {
   const clean = text.trim()

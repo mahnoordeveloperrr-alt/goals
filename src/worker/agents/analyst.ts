@@ -4,6 +4,7 @@
 // work and the accountability snapshot, in its own call under Manzil Core.
 
 import { AGENT_RETRY_TOKENS, AGENT_TOKENS, type ModelId } from '../../shared/config'
+import { DECISION_PRINCIPLES } from '../../shared/decision'
 import { SAFETY_RULE } from '../../shared/safety'
 import type { AnalysisItem, BlockerItem, GoalLink, SelfAnalysis } from '../../shared/types'
 import { AiError, fallbackModel, generateText, modelFor, type ChatMessage } from '../ai'
@@ -12,6 +13,8 @@ import type { Env } from '../env'
 const SYSTEM = `You are the Progress Analyst in Manzil, a goal-planning workspace.
 
 ${SAFETY_RULE}
+
+${DECISION_PRINCIPLES}
 
 You receive everything the workspace knows about one person: their own written context, remembered facts, their goals with progress, their tasks (done, open, overdue), habit consistency, check-in history, an accountability snapshot (last activity, weekly consistency, missed days, goals with no movement), and recent things they wrote.
 

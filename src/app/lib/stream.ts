@@ -1,7 +1,8 @@
+import type { ChatMode } from '../../shared/decision'
 import type { ChatEvent } from '../../shared/types'
 import { readError } from './api'
 
-export type ChatRequest = { threadId?: string; content?: string; checkin?: 'daily' | 'weekly' }
+export type ChatRequest = { threadId?: string; content?: string; checkin?: 'daily' | 'weekly'; mode?: ChatMode }
 
 /**
  * Sends one turn and reads the agents' server-sent events until the server

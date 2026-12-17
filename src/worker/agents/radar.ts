@@ -4,6 +4,7 @@
 // Every alert must point at a real fetched source; fabricated links are dropped.
 
 import { RADAR_CATEGORY_KEYS, RADAR_CATEGORY_META, type RadarCategory, type RadarLevel } from '../../shared/radar'
+import { DECISION_PRINCIPLES } from '../../shared/decision'
 import { SAFETY_RULE } from '../../shared/safety'
 import { isDateKey, todayKey } from '../../shared/dates'
 import type {
@@ -222,7 +223,7 @@ async function askJson(
   opts: { system: string; user: string; maxTokens?: number; role?: 'interpreter' | 'strategist'; effort?: Effort; message: string },
 ): Promise<Record<string, unknown>> {
   const messages: ChatMessage[] = [
-    { role: 'system', content: `${opts.system}\n\n${SAFETY_RULE}` },
+    { role: 'system', content: `${opts.system}\n\n${SAFETY_RULE}\n\n${DECISION_PRINCIPLES}` },
     { role: 'user', content: `${opts.user}\n\nReturn the JSON object now.` },
   ]
   let model = modelFor(env, opts.role ?? 'strategist')
