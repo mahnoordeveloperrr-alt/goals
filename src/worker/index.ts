@@ -51,7 +51,13 @@ app.get('/api/diag', async (c) => {
       counts[table] = `error: ${errorText(error)}`
     }
   }
-  return c.json({ database: true, problems: schemaProblems(), counts })
+  let schemaInit = 'ok'
+  try {
+    await ensureSchema(db)
+  } catch (error) {
+    schemaInit = `error: ${errorText(error)}`
+  }
+  return c.json({ database: true, problems: schemaProblems(), schemaInit, counts })
 })
 
 const api = new Hono<AppContext>()
