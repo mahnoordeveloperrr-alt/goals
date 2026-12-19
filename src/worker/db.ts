@@ -338,7 +338,10 @@ const MIGRATIONS = [
   `ALTER TABLE milestones ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
 ]
 
-const ready = new WeakMap<D1Database, Promise<void>>()
+// Only a finished flag is cached. A promise must not be shared between requests:
+// D1 drops promises that were created in a request that has already ended.
+const ready = new WeakSet<D1Database>()
+let readyOnce = false
 
 // Kept so /api/diag can show why the database is refusing work, without a log tail.
 const problems: string[] = []
@@ -379,16 +382,11 @@ async function initSchema(db: D1Database): Promise<void> {
   }
 }
 
-export function ensureSchema(db: D1Database): Promise<void> {
-  let pending = ready.get(db)
-  if (!pending) {
-    pending = initSchema(db).catch((error) => {
-      ready.delete(db)
-      throw error
-    })
-    ready.set(db, pending)
-  }
-  return pending
+export async function ensureSchema(db: D1Database): Promise<void> {
+  if (readyOnce || ready.has(db)) return
+  await initSchema(db)
+  ready.add(db)
+  readyOnce = true
 }
 
 export const requireDb: MiddlewareHandler<AppContext> = async (c, next) => {
