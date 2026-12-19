@@ -2,6 +2,7 @@ import { ArrowUpRight, BarChart3, Clock, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router'
 
 import { shortDate } from '../../shared/dates'
+import { TrendChart } from '../components/Charts'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Card, EmptyState, LoadError, Progress, Stat } from '../components/ui'
 import { useOverview, useUpdateTask } from '../lib/api'
@@ -39,7 +40,8 @@ export function Insights() {
   }
 
   const { stats, trend, goals, categories, today, habits } = data
-  const max = Math.max(1, ...trend.map((point) => point.done))
+  const trendTotal = trend.reduce((sum, point) => sum + point.done, 0)
+  const trendBest = Math.max(0, ...trend.map((point) => point.done))
   const activeGoals = goals.filter((goal) => goal.status === 'active' || goal.status === 'paused')
 
   return (
@@ -66,23 +68,18 @@ export function Insights() {
 
         <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1fr]">
           <Card className="p-4">
-            <header className="flex items-baseline justify-between">
-              <h2 className="text-[13.5px] font-semibold">Tasks completed per week</h2>
-              <span className="text-[11px] text-faint">last 8 weeks</span>
+            <header className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-[13.5px] font-semibold">Tasks completed per week</h2>
+                <p className="mt-0.5 text-[11px] text-faint">Last 8 weeks · {trendTotal} finished in total</p>
+              </div>
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-medium text-accent">Best week {trendBest}</span>
             </header>
-            <div className="mt-5 flex h-[132px] items-end gap-2">
-              {trend.map((point) => (
-                <div key={point.label} className="group flex flex-1 flex-col items-center gap-1.5">
-                  <span className="text-[10.5px] tabular-nums text-faint opacity-0 transition-opacity group-hover:opacity-100">{point.done}</span>
-                  <div
-                    className="w-full rounded-t-[6px] bg-accent/80 transition-[height] duration-500 hover:bg-accent"
-                    style={{ height: `${Math.max(3, (point.done / max) * 100)}%` }}
-                    aria-label={`${point.done} tasks in the week of ${point.label}`}
-                  />
-                  <span className="text-[9.5px] text-faint">{shortDate(point.label)}</span>
-                </div>
-              ))}
-            </div>
+            <TrendChart
+              className="mt-3"
+              points={trend.map((point) => ({ label: shortDate(point.label), value: point.done }))}
+              formatValue={(value) => `${value} ${value === 1 ? 'task' : 'tasks'}`}
+            />
           </Card>
 
           <Card className="p-4">

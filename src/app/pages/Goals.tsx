@@ -5,8 +5,9 @@ import { Link, useSearchParams } from 'react-router'
 import { shortDate } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Goal, PhaseKey, Priority } from '../../shared/types'
+import { DonutChart } from '../components/Charts'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, Dialog, EmptyState, Field, Input, LoadError, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
+import { Button, Card, Dialog, EmptyState, Field, Input, LoadError, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
 import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
 import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, goalPlan, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
@@ -45,6 +46,14 @@ export function Goals() {
   }, [params])
   const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
   const items = data?.items ?? []
+  const openGoals = items.filter((goal) => goal.status === 'active' || goal.status === 'paused')
+  const averageProgress = openGoals.length ? Math.round(openGoals.reduce((sum, goal) => sum + goal.progress, 0) / openGoals.length) : 0
+  const overviewSegments = [
+    { label: 'Active', value: items.filter((goal) => goal.status === 'active').length, color: 'var(--color-accent)' },
+    { label: 'Paused', value: items.filter((goal) => goal.status === 'paused').length, color: 'var(--color-warning)' },
+    { label: 'Achieved', value: items.filter((goal) => goal.status === 'achieved').length, color: 'var(--color-success)' },
+    { label: 'Archived', value: items.filter((goal) => goal.status === 'archived' || goal.status === 'dropped').length, color: 'var(--color-line-strong)' },
+  ]
   const needle = query.trim().toLowerCase()
   const searching = needle.length > 0
   const inFilter = items.filter((goal) =>
@@ -168,6 +177,31 @@ export function Goals() {
             {filtered.length} {searching ? 'found' : 'shown'}
           </span>
         </div>
+
+        {!isLoading && items.length > 0 && (
+          <Card className="mb-4 p-4">
+            <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-6">
+              <DonutChart segments={overviewSegments} centerValue={`${averageProgress}%`} centerLabel="Avg progress" />
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[13.5px] font-semibold">Goal overview</h2>
+                <p className="mt-0.5 text-[11.5px] text-faint">
+                  {items.length} goal{items.length === 1 ? '' : 's'} in total · average progress across {openGoals.length} open goal{openGoals.length === 1 ? '' : 's'}.
+                </p>
+                <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {overviewSegments.map((segment) => (
+                    <li key={segment.label} className="rounded-tile border border-line px-2.5 py-2">
+                      <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.06em] text-faint">
+                        <span className="size-2 rounded-full" style={{ background: segment.color }} />
+                        {segment.label}
+                      </p>
+                      <p className="mt-0.5 text-[17px] font-semibold tabular-nums">{segment.value}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </Card>
+        )}
 
         {isLoading ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

@@ -1,13 +1,14 @@
 import { Check, ChevronLeft, ChevronRight, Repeat, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { addDays, daysLabel, dueLabel, todayKey, weekdayOf } from '../../shared/dates'
+import { WEEKDAYS, addDays, dayKey, daysLabel, dueLabel, parseDay, todayKey, weekdayOf } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { AssistantCard } from '../components/Assistant'
+import { TrendChart } from '../components/Charts'
 import { GrowthTree } from '../components/GrowthTree'
 import { PhasesCard } from '../components/Phases'
-import { Badge, Button, EmptyState, LoadError, useToast } from '../components/ui'
+import { Badge, Button, Card, EmptyState, LoadError, useToast } from '../components/ui'
 import { useAssistant, useBriefMe, useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
 import { TaskRow } from './GoalDetail'
 import { cx } from '../lib/cx'
@@ -47,6 +48,26 @@ export function TodayPage() {
   const isoDay = weekdayOf(selected)
   const habits = (habitsData?.items ?? []).filter((habit) => habit.days.includes(isoDay))
   const doneHabits = habits.filter((habit) => habit.last7.some((entry) => entry.day === selected && entry.done)).length
+
+  // What actually got finished each day this week: tasks ticked off plus habits kept.
+  const last7Days = Array.from({ length: 7 }, (_, index) => addDays(today, index - 6))
+  const tickByDay = new Map<string, number>()
+  for (const habit of habitsData?.items ?? []) {
+    for (const entry of habit.last7) {
+      if (entry.done) tickByDay.set(entry.day, (tickByDay.get(entry.day) ?? 0) + 1)
+    }
+  }
+  for (const task of timeline?.tasks ?? []) {
+    if (task.status === 'done' && task.completedAt) {
+      const key = dayKey(task.completedAt)
+      tickByDay.set(key, (tickByDay.get(key) ?? 0) + 1)
+    }
+  }
+  const activity = last7Days.map((day) => ({
+    label: WEEKDAYS[(parseDay(day).getUTCDay() + 6) % 7],
+    value: tickByDay.get(day) ?? 0,
+  }))
+  const activityTotal = activity.reduce((sum, point) => sum + point.value, 0)
 
   const isLoading = tasksLoading || habitsLoading
 
@@ -89,6 +110,16 @@ export function TodayPage() {
         <div className="mb-4">
           <GrowthTree stats={overview.data?.stats} loading={overview.isLoading} />
         </div>
+        <Card className="mb-4 p-4">
+          <header className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-[13.5px] font-semibold">Last 7 days</h2>
+              <p className="mt-0.5 text-[11.5px] text-faint">Tasks finished and habits ticked, day by day.</p>
+            </div>
+            <Badge tone={activityTotal > 0 ? 'success' : 'neutral'}>{activityTotal} {activityTotal === 1 ? 'tick' : 'ticks'} this week</Badge>
+          </header>
+          <TrendChart className="mt-3" points={activity} tone="success" formatValue={(value) => `${value} ${value === 1 ? 'tick' : 'ticks'}`} />
+        </Card>
         <div className="mb-4">
           <PhasesCard
             board={phases.data}

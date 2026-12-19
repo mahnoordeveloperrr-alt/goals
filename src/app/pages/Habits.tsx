@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router'
 import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Habit, HabitStep, PhaseKey } from '../../shared/types'
+import { TrendChart } from '../components/Charts'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadError, Progress, Select, useToast } from '../components/ui'
 import {
@@ -33,6 +34,12 @@ export function Habits() {
   const todayDay = weekdayOf(todayKey())
   const dueToday = items.filter((habit) => habit.days.includes(todayDay))
   const doneToday = dueToday.filter((habit) => habit.last7[6]?.done).length
+  const weekDays = items[0]?.last7.map((entry) => entry.day) ?? []
+  const weeklyPoints = weekDays.map((day) => ({
+    label: WEEKDAYS[(parseDay(day).getUTCDay() + 6) % 7],
+    value: items.filter((habit) => habit.last7.some((entry) => entry.day === day && entry.done)).length,
+  }))
+  const ticksThisWeek = weeklyPoints.reduce((sum, point) => sum + point.value, 0)
 
   // Opened from a phase panel: /habits?new=1&phase=career starts a habit in that phase.
   useEffect(() => {
@@ -94,6 +101,20 @@ export function Habits() {
           <p className="mb-4 text-[12.5px] text-muted">
             {doneToday} of {dueToday.length} done today · {items.reduce((best, habit) => Math.max(best, habit.streak), 0)}-day best streak
           </p>
+        )}
+        {items.length > 0 && !isLoading && (
+          <Card className="mb-4 p-4">
+            <header className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-[13.5px] font-semibold">This week's consistency</h2>
+                <p className="mt-0.5 text-[11.5px] text-faint">Habits ticked each day · {ticksThisWeek} tick{ticksThisWeek === 1 ? '' : 's'} this week</p>
+              </div>
+              <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10.5px] font-medium text-success">
+                {doneToday}/{dueToday.length} done today
+              </span>
+            </header>
+            <TrendChart className="mt-3" points={weeklyPoints} tone="success" formatValue={(value) => `${value} habit${value === 1 ? '' : 's'}`} />
+          </Card>
         )}
         {isLoading ? (
           <div className="space-y-3">
