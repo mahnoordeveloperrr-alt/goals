@@ -6,6 +6,7 @@ import { todayKey, WEEKDAYS, parseDay, weekdayOf } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import type { Habit, HabitStep, PhaseKey } from '../../shared/types'
 import { TrendChart } from '../components/Charts'
+import { WaterGlass, isWaterHabit } from '../components/WaterGlass'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, ConfirmDialog, Dialog, EmptyState, Field, Input, LoadError, Progress, Select, useToast } from '../components/ui'
 import {
@@ -197,6 +198,8 @@ function HabitCard({ habit }: { habit: Habit }) {
   const remove = useDeleteHabit()
   const [confirm, setConfirm] = useState(false)
   const weekly = habit.last7.filter((day) => day.done).length
+  const water = isWaterHabit(habit.title)
+  const waterLevel = Math.min(1, weekly / Math.max(1, habit.targetPerWeek))
   const today = todayKey()
   const [open, setOpen] = useState(false)
   const steps = habit.steps
@@ -282,6 +285,18 @@ function HabitCard({ habit }: { habit: Habit }) {
           </p>
         </div>
       </div>
+      {water && (
+        <div className="mt-3 flex items-center gap-3 rounded-tile border border-[rgb(56_189_248/0.28)] bg-[rgb(56_189_248/0.08)] px-3 py-2.5">
+          <WaterGlass value={waterLevel} className="h-[78px] w-[62px] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-semibold">Water intake</p>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+              {weekly} of {Math.max(1, habit.targetPerWeek)} target days this week.{' '}
+              {weekly >= habit.targetPerWeek ? 'Target reached — keep it topped up.' : 'Tick today and the water rises.'}
+            </p>
+          </div>
+        </div>
+      )}
       <div className="mt-3 border-t border-line pt-3">
         <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open} className="flex w-full items-center gap-2 text-left">
           <Repeat className="size-3.5 text-accent" />

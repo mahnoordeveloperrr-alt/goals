@@ -7,6 +7,7 @@ import { PageBody, PageHeader } from '../components/Shell'
 import { AssistantCard } from '../components/Assistant'
 import { TrendChart } from '../components/Charts'
 import { GrowthTree } from '../components/GrowthTree'
+import { WaterGlass, isWaterHabit } from '../components/WaterGlass'
 import { PhasesCard } from '../components/Phases'
 import { Badge, Button, Card, EmptyState, LoadError, useToast } from '../components/ui'
 import { useAssistant, useBriefMe, useHabits, useOverview, usePhases, useSavePhase, useTimeline, useToggleHabit, useUpdateTask } from '../lib/api'
@@ -212,6 +213,8 @@ export function TodayPage() {
                 <div className="space-y-2">
                   {habits.map((habit: Habit) => {
                     const done = habit.last7.some((entry) => entry.day === selected && entry.done)
+                    const weekDone = habit.last7.filter((entry) => entry.done).length
+                    const water = isWaterHabit(habit.title)
                     return (
                       <div key={habit.id} className="flex items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3 shadow-card">
                         <button
@@ -234,6 +237,12 @@ export function TodayPage() {
                             {daysLabel(habit.days)} · target {habit.targetPerWeek}/week · {habit.streak > 0 ? `${habit.streak}-day streak` : 'no streak yet'}
                           </p>
                         </div>
+                        {water && (
+                          <WaterGlass
+                            value={Math.min(1, weekDone / Math.max(1, habit.targetPerWeek))}
+                            className="h-11 w-9 shrink-0"
+                          />
+                        )}
                         {habit.streak > 0 && (
                           <Badge tone="warning">
                             <Repeat className="size-3" /> {habit.streak}
