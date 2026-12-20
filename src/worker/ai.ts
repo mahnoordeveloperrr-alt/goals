@@ -183,11 +183,53 @@ async function waitForSlot(model: string): Promise<void> {
 }
 
 /**
+ * A provider refuses a prompt above the key's tokens-a-minute budget with HTTP
+ * 413 (Groq free keys allow about 8,000 tokens a minute). One token is about
+ * four characters, so a long workspace context plus history can cross it.
+ * These helpers keep a prompt inside a character budget: system rules are never
+ * touched and the oldest messages shrink first, so the newest message keeps
+ * its text.
+ */
+export const PROMPT_CHAR_BUDGET = 24_000
+const TIGHT_PROMPT_CHAR_BUDGET = 9_000
+
+function messageSize(message: ChatMessage): number {
+  return typeof message.content === 'string' ? message.content.length : JSON.stringify(message.content).length
+}
+
+function middleCut(text: string, max: number): string {
+  if (text.length <= max) return text
+  const marker = '\n[... cut to fit the model ...]\n'
+  const room = Math.max(0, max - marker.length)
+  const head = Math.floor(room * 0.4)
+  return `${text.slice(0, head)}${marker}${text.slice(text.length - (room - head))}`
+}
+
+export function fitMessages(messages: ChatMessage[], maxChars: number): ChatMessage[] {
+  let excess = messages.reduce((sum, message) => sum + messageSize(message), 0) - maxChars
+  if (excess <= 0) return messages
+  const out = messages.map((message) => ({ ...message }))
+  // Shrink the longest non-system text first, in steps down to 200 characters.
+  for (const floor of [1_500, 600, 200]) {
+    for (const message of out) {
+      if (excess <= 0) break
+      if (message.role === 'system' || typeof message.content !== 'string' || message.content.length <= floor) continue
+      const cut = Math.min(excess, message.content.length - floor)
+      message.content = middleCut(message.content, message.content.length - cut)
+      excess -= cut
+    }
+    if (excess <= 0) break
+  }
+  return out
+}
+
+/**
  * One reply, as text pieces. Streams token by token when the model supports
  * streaming, otherwise yields the whole reply once. `signal` aborts the
  * upstream request; the client's own deadline is 240 seconds. A 429 is waited
  * out (twice) instead of being handed to the person: a turn spends three calls,
- * so one busy minute would otherwise lose the whole turn.
+ * so one busy minute would otherwise lose the whole turn. A 413 is retried once
+ * with a smaller prompt and a smaller output budget.
  */
 export async function* complete(
   env: Env,
@@ -199,16 +241,17 @@ export async function* complete(
   const timeout = AbortSignal.timeout(240_000)
   const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout
 
-  const body: Record<string, unknown> = {
-    model: input.model,
-    messages: input.messages,
-    max_tokens: input.maxTokens ?? MAX_OUTPUT_TOKENS,
-    stream,
+  let messages = fitMessages(input.messages, PROMPT_CHAR_BUDGET)
+  let maxTokens = input.maxTokens ?? MAX_OUTPUT_TOKENS
+  let tightened = false
+  const buildBody = (): Record<string, unknown> => {
+    const body: Record<string, unknown> = { model: input.model, messages, max_tokens: maxTokens, stream }
+    if (input.temperature !== undefined) body.temperature = input.temperature
+    // gpt-oss reasoning tokens count against max_tokens, so a small budget with
+    // the default effort can end with no answer at all. The agents set it.
+    if (provider === 'groq' && input.model.startsWith('openai/gpt-oss') && input.effort) body.reasoning_effort = input.effort
+    return body
   }
-  if (input.temperature !== undefined) body.temperature = input.temperature
-  // gpt-oss reasoning tokens count against max_tokens, so a small budget with
-  // the default effort can end with no answer at all. The agents set it.
-  if (provider === 'groq' && input.model.startsWith('openai/gpt-oss') && input.effort) body.reasoning_effort = input.effort
 
   let response!: Response
   for (let attempt = 0; ; attempt += 1) {
@@ -218,13 +261,21 @@ export async function* complete(
       response = await fetch(`${apiBase(env)}/chat/completions`, {
         method: 'POST',
         headers: headers(env),
-        body: JSON.stringify(body),
+        body: JSON.stringify(buildBody()),
         signal,
       })
     } catch {
       if (input.signal?.aborted) return
       if (timeout.aborted) throw new AiError('timeout', 'The model took too long to answer.', 504)
       throw new AiError('network', `Could not reach the ${PROVIDERS[provider].label} API.`, 503)
+    }
+    if (response.status === 413 && !tightened) {
+      void response.body?.cancel().catch(() => {})
+      tightened = true
+      messages = fitMessages(input.messages, TIGHT_PROMPT_CHAR_BUDGET)
+      maxTokens = Math.min(maxTokens, 1_500)
+      console.warn(`${PROVIDERS[provider].label} said the prompt is too large for ${input.model}; retrying with a smaller prompt.`)
+      continue
     }
     if (response.status !== 429) break
     const wait = retryDelay(response, attempt)

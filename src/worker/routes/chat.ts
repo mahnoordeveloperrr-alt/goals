@@ -49,6 +49,8 @@ const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2,
 const MAX_REVIEW_GOALS = 5
 /** A task for every goal can cover the whole workspace; the output budget is sized for this. */
 const MAX_ALL_GOALS = 60
+/** Most message text the model sees in one turn; the rest stays in the saved message. */
+const MAX_MODEL_TEXT_CHARS = 8_000
 
 /** The goals a review covers: open ones, most urgent first, at most five — or all of them when asked. */
 function focusGoals(goals: Goal[], all = false): Goal[] {
@@ -182,11 +184,21 @@ chat.post('/', async (c) => {
     const desc = await describeImage(c.env, url, 'The person shared this image. Describe it and extract any goals, tasks, deadlines, or plans visible.')
     if (desc) descriptions.push(desc)
   }
+  // A huge paste (or a long check-in answer) would make the prompt too large
+  // for the provider's tokens-a-minute budget. The full message is still saved;
+  // the model gets a bounded copy.
+  const boundedText = (value: string): string => {
+    if (value.length <= MAX_MODEL_TEXT_CHARS) return value
+    const head = 6_500
+    const tail = MAX_MODEL_TEXT_CHARS - head
+    return `${value.slice(0, head)}\n[... message cut to fit the model ...]\n${value.slice(-tail)}`
+  }
+  const promptText = boundedText(textOnly)
   const enriched = descriptions.length
-    ? `${textOnly}\n\n[Image analysis]\n${descriptions.map((d, i) => `Image ${i + 1}: ${d}`).join('\n')}`
+    ? `${promptText}\n\n[Image analysis]\n${descriptions.map((d, i) => `Image ${i + 1}: ${d}`).join('\n')}`
     : imageUrls.length
-      ? `${textOnly}\n\n[Image analysis failed: the shared image could not be read. Do not pretend to see it — tell the person it could not be read and ask them to describe it.]`
-      : textOnly
+      ? `${promptText}\n\n[Image analysis failed: the shared image could not be read. Do not pretend to see it — tell the person it could not be read and ask them to describe it.]`
+      : promptText
 
   // Save what the shared media contains to long-term memory, so the agents
   // remember it across conversations even after the image data is gone.
@@ -324,8 +336,8 @@ chat.post('/', async (c) => {
         if (mode === 'research') await send({ type: 'stage', stage: 'analysing' })
         const result =
           mode === 'research'
-            ? await researchAnswer(c.env, { context, history, message: textOnly, research })
-            : await think(c.env, { context, history, message: textOnly, research })
+            ? await researchAnswer(c.env, { context, history, message: promptText, research })
+            : await think(c.env, { context, history, message: promptText, research })
         await insert('interpreter', result.reply, { kind: 'answer', questions: result.questions }, now())
       } else {
         // Manzil Core routes the turn to one specialist. Reviews, adjustments and
@@ -335,13 +347,13 @@ chat.post('/', async (c) => {
         if (route === 'recover') {
         await send({ type: 'stage', stage: 'recovering' })
         const accountability = await loadAccountability(db, owner)
-        const reply = await recover(c.env, { context, accountability: accountability.context, history, message: textOnly })
+        const reply = await recover(c.env, { context, accountability: accountability.context, history, message: promptText })
         await insert('interpreter', reply.reply, { kind: 'answer' }, now())
       } else if (route === 'teach') {
         await send({ type: 'stage', stage: 'researching' })
         const research = await researchFor(textOnly)
         await send({ type: 'stage', stage: 'teaching' })
-        const lesson = await teach(c.env, { context, history, message: research ? `${textOnly}\n\n${research}` : textOnly })
+        const lesson = await teach(c.env, { context, history, message: research ? `${promptText}\n\n${research}` : promptText })
         await remember(lesson.memory)
         await insert('interpreter', lesson.reply, { kind: 'answer' }, now())
       } else {
