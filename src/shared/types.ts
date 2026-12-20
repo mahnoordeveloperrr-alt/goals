@@ -210,6 +210,8 @@ export interface Strategy {
   assessment: string
   approach: string[]
   goal: StrategyGoal | null
+  /** Several new goals created together (for example from a numbered list). */
+  goals?: StrategyGoal[]
   milestones: StrategyMilestone[]
   tasks: StrategyTask[]
   risks: { risk: string; mitigation: string }[]
@@ -235,6 +237,7 @@ export interface Message {
 
 export interface ProposalPayload {
   goal: StrategyGoal | null
+  goals?: StrategyGoal[]
   milestones: StrategyMilestone[]
   tasks: StrategyTask[]
   risks: { risk: string; mitigation: string }[]

@@ -50,9 +50,13 @@ proposals.post('/:id/approve', async (c) => {
   let milestoneCount = 0
   let taskCount = 0
 
-  if (payload.goal) {
-    goalId = id()
-    touched.add(goalId)
+  const newGoals = [...(payload.goal ? [payload.goal] : []), ...(payload.goals ?? [])]
+  for (const goal of newGoals) {
+    const newId = id()
+    if (!goalId) goalId = newId
+    touched.add(newId)
+    const key = goal.title.trim().toLowerCase()
+    if (key) goalsByTitle.set(key, newId)
     statements.push(
       db
         .prepare(
@@ -60,25 +64,26 @@ proposals.post('/:id/approve', async (c) => {
            VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, 0, ?, ?)`,
         )
         .bind(
-          goalId,
+          newId,
           owner,
-          payload.goal.title,
-          payload.goal.description,
-          payload.goal.category,
-          phaseOrEmpty(payload.goal.phase) || inferPhase(payload.goal),
-          payload.goal.track ?? 'free',
-          payload.goal.priority,
-          payload.goal.horizon,
-          payload.goal.targetDate,
-          payload.goal.successMetric,
+          goal.title,
+          goal.description,
+          goal.category,
+          phaseOrEmpty(goal.phase) || inferPhase(goal),
+          goal.track ?? 'free',
+          goal.priority,
+          goal.horizon,
+          goal.targetDate,
+          goal.successMetric,
           t,
           t,
         ),
     )
   }
+  const defaultGoalId = newGoals.length === 1 ? goalId : null
 
   for (const milestone of payload.milestones ?? []) {
-    const milestoneGoalId = goalId ?? linkedGoal(milestone.goalTitle)
+    const milestoneGoalId = linkedGoal(milestone.goalTitle) ?? defaultGoalId
     // A milestone belongs to a goal. When the plan could not tie it to one, the
     // approval must still go through: its tasks are written on their own.
     const milestoneId = milestoneGoalId ? id() : null
@@ -92,7 +97,7 @@ proposals.post('/:id/approve', async (c) => {
       )
     }
     for (const task of milestone.tasks ?? []) {
-      const taskGoalId = milestoneGoalId ?? linkedGoal(task.goalTitle)
+      const taskGoalId = linkedGoal(task.goalTitle) ?? defaultGoalId
       if (taskGoalId) touched.add(taskGoalId)
       taskCount += 1
       statements.push(
@@ -106,7 +111,7 @@ proposals.post('/:id/approve', async (c) => {
     }
   }
   for (const task of payload.tasks ?? []) {
-    const taskGoalId = goalId ?? linkedGoal(task.goalTitle)
+    const taskGoalId = linkedGoal(task.goalTitle) ?? defaultGoalId
     if (taskGoalId) touched.add(taskGoalId)
     taskCount += 1
     statements.push(
@@ -127,7 +132,7 @@ proposals.post('/:id/approve', async (c) => {
   for (const id of touched) await recomputeGoal(db, owner, id)
 
   c.header('Cache-Control', 'private, no-store')
-  return c.json({ ok: true, goalId, created: { goals: goalId ? 1 : 0, milestones: milestoneCount, tasks: taskCount } })
+  return c.json({ ok: true, goalId, created: { goals: newGoals.length, milestones: milestoneCount, tasks: taskCount } })
 })
 
 proposals.post('/:id/reject', async (c) => {

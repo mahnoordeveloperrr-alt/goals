@@ -31,13 +31,33 @@ const DECISION: RegExp[] = [
   /\b(dono|both)\b.{0,50}\b(compare|kaise\s+manage|kaise\s+balance|kaun\s+better|kya\s+choose)\b/i,
 ]
 
-const PLAN_COMMAND = /\b(plan\s+(bana|banao|bana\s*do|banado|do)|task\s*(s)?\s+(bana|banao|add|do)|schedule\s+(kar|karo|do)|roadmap\s+(bana|banao)|goal\s+(bana|banao|add))\b/i
+// A command to build or change something in the workspace, in English or Roman
+// Urdu. A pasted list under such a command often contains words like "priorit"
+// or "compare" inside the goal text; those are content, not the request.
+const WORK_NOUN = /\b(goals?|tasks?|plans?|planning|milestones?|habits?|routine|roadmap|schedule|steps?|checklist|strategy)\b/i
+const BUILD_VERB =
+  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
+const NOUN_THEN_VERB =
+  /\b(goals?|tasks?|plans?|planning|milestones?|habits?|routine|roadmap|schedule|steps?|checklist|strategy)\b[\s\S]{0,60}?\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
+const VERB_THEN_NOUN =
+  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b[\s\S]{0,50}?\b(goals?|tasks?|plans?|milestones?|habits?|routine|roadmap|steps?|checklist|strategy)\b/i
+// Questions that only ask for advice, even when they name a plan or goal.
+const ADVICE_QUESTION = /\b(should\s+i|should\s+we|do\s+i\s+need|is\s+it\s+better|which\s+(plan|goal|task|one)|what\s+should|how\s+should\s+i|kya\s+mujhe|kya\s+main|kya\s+mai|kaunsa|kaunsi|konsa|konsi)\b/i
+
+/** True when the person is telling the assistant to create or change work, not asking for advice. */
+export function isCreateCommand(text: string): boolean {
+  const clean = text.trim()
+  if (clean.length < 4) return false
+  if (!WORK_NOUN.test(clean) || !BUILD_VERB.test(clean)) return false
+  if (ADVICE_QUESTION.test(clean)) return false
+  return NOUN_THEN_VERB.test(clean) || VERB_THEN_NOUN.test(clean)
+}
 
 /** True when the message is a decision, comparison or confusion, not an execution command. */
 export function looksLikeDecision(text: string): boolean {
   const clean = text.trim()
   if (clean.length < 8) return false
-  if (PLAN_COMMAND.test(clean)) return false
+  if (isCreateCommand(clean)) return false
   return DECISION.some((pattern) => pattern.test(clean))
 }
 
@@ -45,7 +65,8 @@ export function looksLikeDecision(text: string): boolean {
 export function coreRoute(text: string): CoreRoute {
   const clean = text.trim()
   if (clean.length < 4) return 'turn'
+  if (isCreateCommand(clean)) return 'turn'
   if (RECOVER.some((pattern) => pattern.test(clean))) return 'recover'
-  if (!PLAN_WORD.test(clean) && TEACH.some((pattern) => pattern.test(clean))) return 'teach'
+  if (!PLAN_WORD.test(clean) && !isCreateCommand(clean) && TEACH.some((pattern) => pattern.test(clean))) return 'teach'
   return 'turn'
 }

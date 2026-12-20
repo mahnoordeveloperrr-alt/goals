@@ -192,7 +192,8 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
   const pending = proposal.status === 'pending'
   const payload = proposal.payload
   const taskCount = (payload?.milestones ?? []).reduce((count, milestone) => count + milestone.tasks.length, 0) + (payload?.tasks.length ?? 0)
-  const priority = (payload?.goal?.priority ?? 'medium') as Priority
+  const proposedGoals = [...(payload?.goal ? [payload.goal] : []), ...(payload?.goals ?? [])]
+  const priority = (proposedGoals[0]?.priority ?? 'medium') as Priority
 
   return (
     <div className={`rounded-card border p-4 shadow-card ${pending ? 'border-accent/35 bg-surface' : 'border-line bg-surface/70'}`}>
@@ -206,8 +207,9 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
       <h3 className="mt-1.5 text-[15px] font-semibold leading-snug">{proposal.title}</h3>
       {proposal.summary && <p className="mt-1 text-[13px] leading-relaxed text-muted">{proposal.summary}</p>}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        {payload?.goal && <Badge tone="neutral">{payload.goal.category}</Badge>}
-        {payload?.goal?.targetDate && <Badge tone="neutral">Target {shortDate(payload.goal.targetDate)}</Badge>}
+        {proposedGoals.length === 1 && <Badge tone="neutral">{proposedGoals[0]!.category}</Badge>}
+        {proposedGoals.length > 1 && <Badge tone="neutral">{proposedGoals.length} goals</Badge>}
+        {proposedGoals[0]?.targetDate && <Badge tone="neutral">Target {shortDate(proposedGoals[0].targetDate)}</Badge>}
         <Badge tone="neutral">
           {payload?.milestones.length ?? 0} milestones · {taskCount} tasks
         </Badge>
@@ -224,16 +226,16 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
           </button>
           {open && (
             <div className="mt-2.5 space-y-3 rounded-tile border border-line bg-surface/60 p-3">
-              {payload.goal && (
-                <div>
+              {proposedGoals.map((goal) => (
+                <div key={goal.title}>
                   <p className="flex items-center gap-1.5 text-[12.5px] font-semibold">
-                    <Target className="size-3.5 text-accent" />
-                    {payload.goal.title}
+                    <Target className="size-3.5 shrink-0 text-accent" />
+                    {goal.title}
                   </p>
-                  {payload.goal.description && <p className="mt-1 text-[12px] leading-relaxed text-muted">{payload.goal.description}</p>}
-                  {payload.goal.successMetric && <p className="mt-1 text-[11.5px] text-faint">Measure: {payload.goal.successMetric}</p>}
+                  {goal.description && <p className="mt-1 text-[12px] leading-relaxed text-muted">{goal.description}</p>}
+                  {goal.successMetric && <p className="mt-1 text-[11.5px] text-faint">Measure: {goal.successMetric}</p>}
                 </div>
-              )}
+              ))}
               {payload.milestones.map((milestone, index) => (
                 <div key={`${milestone.title}-${index}`}>
                   <p className="text-[12.5px] font-medium">

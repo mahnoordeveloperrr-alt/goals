@@ -8,11 +8,12 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { isChatMode, type ChatMode } from '../../shared/decision'
 import { todayKey } from '../../shared/dates'
-import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload } from '../../shared/types'
+import { inferPhase } from '../../shared/phase'
+import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { loadAccountability, recover } from '../agents/accountability'
 import { planForEveryGoal } from '../agents/bulkPlan'
-import { coreRoute, looksLikeDecision } from '../agents/core'
+import { coreRoute, isCreateCommand, looksLikeDecision } from '../agents/core'
 import { explain, interpret, strategize } from '../agents/orchestrator'
 import { researchBlock, researchFor } from '../agents/researcher'
 import { teach } from '../agents/teacher'
@@ -44,6 +45,174 @@ const isGoalsReview = (text: string) => GOALS_REVIEW.test(text) && REVIEW_VERB.t
 const TASK_WORD = /\b(tasks?|kaam)\b/i
 const MAKE_WORD = /(banao|bana|banado|banade|make|create|add|schedule|likho|plan|karo|kar\s*do)/i
 const isAllGoalsTaskRequest = (text: string) => TASK_WORD.test(text) && /\bgoals?\b/i.test(text) && MAKE_WORD.test(text)
+
+// "Make a plan for my goals" / "plan bhi banao or goals m bhi add karo" plans the
+// goals that already exist, even without the exact review wording.
+const PLAN_WORD = /\b(plan|planning|roadmap|schedule)\b/i
+
+const LIST_ITEM = /^(?:\(?\d{1,2}\)?[.):\-–]|[-*•])\s*(.+)$/
+const GOAL_MAKE_WORD = /\b(bana\w*|bna\w*|create\w*|make|add|likho|ready\s*karo|set\s*karo)\b/i
+const MONTHS: Record<string, string> = {
+  jan: '01',
+  feb: '02',
+  mar: '03',
+  apr: '04',
+  may: '05',
+  jun: '06',
+  jul: '07',
+  aug: '08',
+  sep: '09',
+  oct: '10',
+  nov: '11',
+  dec: '12',
+}
+
+/** A concrete target date written in the message, or null. Only future dates count. */
+function deadlineFromText(text: string): string | null {
+  const today = todayKey()
+  const valid = (iso: string | null): string | null => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= today ? iso : null)
+  const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/)
+  if (iso) return valid(iso[0])
+  const dmy = text.match(/\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2})\b/)
+  if (dmy) return valid(`${dmy[3]}-${dmy[2]!.padStart(2, '0')}-${dmy[1]!.padStart(2, '0')}`)
+  const dMon = text.match(/\b(\d{1,2})[-/.\s](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[-/.,\s]+(20\d{2})\b/i)
+  if (dMon) {
+    const month = MONTHS[dMon[2]!.slice(0, 3).toLowerCase()]
+    if (month) return valid(`${dMon[3]}-${month}-${dMon[1]!.padStart(2, '0')}`)
+  }
+  // "before 2027" means the last day of 2026.
+  const beforeYear = text.match(/\b(?:before|phaly|pehly|pehle|se\s+pehle|sy\s+phaly)\s*(20\d{2})\b/i)
+  if (beforeYear) return valid(`${Number(beforeYear[1]) - 1}-12-31`)
+  return null
+}
+
+const goalTitleOf = (item: string): string => {
+  const head = item.split(/[\[\(\{]/)[0]!.replace(/\s+/g, ' ').trim()
+  return (head || item.replace(/\s+/g, ' ').trim()).replace(/[:\-–,.;]+$/, '').slice(0, 100).trim()
+}
+
+/**
+ * A numbered list such as "12 goals banao: 1: ... 2: ..." is the person naming
+ * goals to create. Reading it directly means every item becomes one goal,
+ * whatever the model would have made of the list.
+ */
+function goalsFromMessage(text: string): StrategyGoal[] | null {
+  if (!/\bgoals?\b/i.test(text) || !GOAL_MAKE_WORD.test(text) || !isCreateCommand(text)) return null
+  const items = text
+    .split(/\r?\n/)
+    .map((line) => line.match(LIST_ITEM)?.[1]?.trim() ?? '')
+    .filter(Boolean)
+  if (items.length < 2) return null
+  const deadline = deadlineFromText(text)
+  const seen = new Set<string>()
+  const goals: StrategyGoal[] = []
+  for (const item of items) {
+    const title = goalTitleOf(item)
+    if (!title || seen.has(title.toLowerCase())) continue
+    seen.add(title.toLowerCase())
+    const description = item.replace(/[\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600)
+    const category = 'personal'
+    goals.push({
+      title,
+      description,
+      category,
+      phase: inferPhase({ title, description, category }),
+      track: 'free',
+      horizon: 'quarter',
+      targetDate: deadline,
+      priority: deadline ? 'high' : 'medium',
+      successMetric: '',
+    })
+    if (goals.length >= 30) break
+  }
+  return goals.length >= 2 ? goals : null
+}
+
+/** Used when a clear create/plan command came back from the Interpreter with no brief. */
+function createCommandBrief(text: string): Brief {
+  const today = todayKey()
+  const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? text.trim()
+  const objective = first.replace(/\s+/g, ' ').slice(0, 240) || 'Create the goal, plan and tasks the person asked for'
+  const deadline = deadlineFromText(text)
+  const constraints: string[] = []
+  if (/\b(today|aaj|aj)\b/i.test(text)) constraints.push(`Tasks are for today (${today})`)
+  if (deadline) constraints.push(`Finish by ${deadline}`)
+  return {
+    objective,
+    why: '',
+    current_state: '',
+    target_state: 'The goal, plan, milestones and tasks the person asked for exist in the workspace with dates.',
+    confirmed: [objective],
+    assumptions: ['Details the person did not state are assumed, not asked for'],
+    missing: [],
+    constraints,
+    resources: [],
+    success_metrics: [],
+    research: [],
+    deadline,
+    priority: 'high',
+    horizon: 'quarter',
+    track: 'free',
+  }
+}
+
+/** A current "today" or dated request wins over an older stored scheduling constraint. */
+function applyScheduleOverride(brief: Brief, target: string, today: boolean): void {
+  brief.constraints = brief.constraints.filter(
+    (item) => !(/(schedul|start|shuru)/i.test(item) && /\b20\d{2}\b/.test(item) && !item.includes(target)),
+  )
+  if (today) {
+    if (!brief.constraints.some((item) => /\btoday\b/i.test(item))) brief.constraints.push(`Tasks are for today (${target})`)
+    brief.horizon = 'week'
+  } else if (!brief.constraints.some((item) => item.includes(target))) {
+    brief.constraints.push(`Finish by ${target}`)
+  }
+  brief.deadline = target
+}
+
+/** Last resort for a create command: one dated task so the request never ends as an answer. */
+function fallbackTaskStrategy(text: string, today: boolean): Strategy {
+  const afterColon = text.includes(':') ? text.slice(text.indexOf(':') + 1).trim() : ''
+  const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? text.trim()
+  const raw = afterColon || first
+  const title = raw.replace(/\s+/g, ' ').slice(0, 140).trim() || 'Next task'
+  const task = {
+    title,
+    detail: '',
+    dueDate: today ? todayKey() : deadlineFromText(text),
+    startTime: null,
+    estimateMinutes: null,
+    priority: 'high' as const,
+    goalTitle: null,
+  }
+  return {
+    assessment: 'One dated task was prepared from the request. Nothing is saved until the person approves.',
+    approach: ['Keep the task in the person\'s own words'],
+    goal: null,
+    milestones: [],
+    tasks: [task],
+    risks: [],
+    questions: [],
+    recommendations: [],
+    confidence: 0.6,
+  }
+}
+
+function goalListStrategy(goals: StrategyGoal[]): Strategy {
+  const dated = goals.some((goal) => goal.targetDate)
+  return {
+    assessment: `Created ${goals.length} goals from the person's own list${dated ? `, each targeting ${goals.find((goal) => goal.targetDate)?.targetDate}` : ''}. Nothing is saved until the person approves.`,
+    approach: ['Each numbered item becomes one goal with its own words kept', 'Every goal starts in the phase that matches its title'],
+    goal: null,
+    goals,
+    milestones: [],
+    tasks: [],
+    risks: [],
+    questions: [],
+    recommendations: [],
+    confidence: 0.85,
+  }
+}
 
 const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
 const MAX_REVIEW_GOALS = 5
@@ -247,8 +416,12 @@ chat.post('/', async (c) => {
     .run()
 
   const adjustTitle = !checkin ? adjustGoalTitle(textOnly) : null
-  const bulkTasks = !checkin && !adjustTitle && isAllGoalsTaskRequest(textOnly)
-  const wantsGoals = !checkin && (Boolean(adjustTitle) || bulkTasks || isGoalsReview(textOnly))
+  const createCommand = !checkin && isCreateCommand(textOnly)
+  const explicitToday = /\b(today|aaj|aj|abhi)\b/i.test(textOnly)
+  const listedGoals = !checkin && !adjustTitle ? goalsFromMessage(textOnly) : null
+  const bulkTasks = !checkin && !listedGoals && !adjustTitle && isAllGoalsTaskRequest(textOnly)
+  const wantsGoals =
+    !checkin && !listedGoals && (Boolean(adjustTitle) || bulkTasks || isGoalsReview(textOnly) || (createCommand && /\bgoals?\b/i.test(textOnly) && PLAN_WORD.test(textOnly)))
   const candidates = wantsGoals ? await listGoals(db, owner, false) : []
   const adjustGoal = adjustTitle ? matchGoal(candidates, adjustTitle) : null
   const reviewGoals = adjustGoal ? [adjustGoal] : wantsGoals ? focusGoals(candidates, bulkTasks) : []
@@ -314,7 +487,7 @@ chat.post('/', async (c) => {
       const mode: ChatMode = checkin
         ? 'execution'
         : requestedMode === 'auto'
-          ? wantsGoals
+          ? wantsGoals || createCommand
             ? 'execution'
             : looksLikeDecision(textOnly)
               ? 'think'
@@ -343,7 +516,7 @@ chat.post('/', async (c) => {
         // Manzil Core routes the turn to one specialist. Reviews, adjustments and
         // check-ins stay in the planning loop; recovery and teaching go straight
         // to their own agents; everything else uses the Interpreter and Strategist.
-        const route = checkin || wantsGoals ? 'turn' : coreRoute(textOnly)
+        const route = checkin || wantsGoals || createCommand ? 'turn' : coreRoute(textOnly)
         if (route === 'recover') {
         await send({ type: 'stage', stage: 'recovering' })
         const accountability = await loadAccountability(db, owner)
@@ -358,28 +531,37 @@ chat.post('/', async (c) => {
         await insert('interpreter', lesson.reply, { kind: 'answer' }, now())
       } else {
         await send({ type: 'stage', stage: 'understanding' })
-        const research = !checkin && !wantsGoals ? await researchFor(textOnly) : ''
-        const understanding = await interpret(c.env, { context, history, message: research ? `${message}\n\n${research}` : message })
-        await remember(understanding.memory)
+        const research = !checkin && !wantsGoals && !createCommand ? await researchFor(textOnly) : ''
+        const understanding = listedGoals
+          ? null
+          : await interpret(c.env, { context, history, message: research ? `${message}\n\n${research}` : message })
+        if (understanding) await remember(understanding.memory)
 
         // A task for every goal is planned from the goals themselves, so the
         // brief is built here too: the Interpreter's brief tends to describe a
-        // plan about planning instead of one task per goal.
-        const brief =
-          bulkTasks && reviewGoals.length
+        // plan about planning instead of one task per goal. A clear create or
+        // plan command never ends as a chat answer: if the Interpreter produced
+        // no brief, one is written from the message so the work still happens.
+        const brief = listedGoals
+          ? createCommandBrief(textOnly)
+          : bulkTasks && reviewGoals.length
             ? reviewBrief(reviewGoals, reviewMemories)
-            : understanding.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : null)
+            : understanding?.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : createCommand ? createCommandBrief(textOnly) : null)
+        const targetDeadline = explicitToday ? todayKey() : deadlineFromText(textOnly)
+        if (brief && createCommand && !listedGoals && targetDeadline) applyScheduleOverride(brief, targetDeadline, explicitToday)
 
         if (!brief) {
-          await insert('interpreter', understanding.reply, { kind: 'answer', questions: understanding.questions }, now())
+          await insert('interpreter', understanding!.reply, { kind: 'answer', questions: understanding!.questions }, now())
         } else {
-          await insert('interpreter', brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
+          await insert('interpreter', listedGoals ? `Create ${listedGoals.length} goals from the person's list` : brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
 
           await send({ type: 'stage', stage: 'strategizing' })
+          // A numbered list of goals is created directly, one goal per item.
           // A task for every goal is planned in small batches: one big call over
           // the whole workspace does not fit a free key's tokens a minute.
-          const strategy =
-            bulkTasks && reviewGoals.length > 0
+          let strategy = listedGoals
+            ? goalListStrategy(listedGoals)
+            : bulkTasks && reviewGoals.length > 0
               ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
               : await strategize(c.env, {
                   brief,
@@ -387,16 +569,31 @@ chat.post('/', async (c) => {
                   focus: reviewGoals.map((goal) => goal.title),
                   research: research || undefined,
                 })
+          const planned = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
+          if (!planned && createCommand && !reviewGoals.length) {
+            strategy = fallbackTaskStrategy(textOnly, explicitToday)
+          }
           await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
           await send({ type: 'stage', stage: 'explaining' })
-          const explained = await explain(c.env, { brief, strategy, context })
-          const hasWork = Boolean(strategy.goal || strategy.milestones.length || strategy.tasks.length)
+          const explained = listedGoals
+            ? {
+                reply: `I made ${listedGoals.length} goals from your list: ${listedGoals.map((goal) => goal.title).join(', ')}. Review the card and approve it — nothing is added to your workspace until you approve.`,
+                proposal: {
+                  title: `Create ${listedGoals.length} goals`,
+                  summary: `Adds ${listedGoals.length} goals to your workspace${listedGoals[0]?.targetDate ? `, each targeting ${listedGoals[0].targetDate}` : ''}: ${listedGoals.map((goal) => goal.title).join(', ')}.`.slice(0, 400),
+                  rationale: 'Uses the exact items you listed. Nothing else is added until you approve.',
+                },
+                questions: [],
+              }
+            : await explain(c.env, { brief, strategy, context })
+          const hasWork = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
           const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
 
           if (draft && hasWork) {
             const payload: ProposalPayload = {
               goal: strategy.goal,
+              goals: strategy.goals,
               milestones: strategy.milestones,
               tasks: strategy.tasks,
               risks: strategy.risks,
