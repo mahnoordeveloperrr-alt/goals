@@ -11,6 +11,7 @@ import { todayKey } from '../../shared/dates'
 import { inferPhase } from '../../shared/phase'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
+import { applyProposal } from '../approvals'
 import { loadAccountability, recover } from '../agents/accountability'
 import { planForEveryGoal } from '../agents/bulkPlan'
 import { coreRoute, isCreateCommand, looksLikeDecision } from '../agents/core'
@@ -195,6 +196,31 @@ function fallbackTaskStrategy(text: string, today: boolean): Strategy {
     questions: [],
     recommendations: [],
     confidence: 0.6,
+  }
+}
+
+/** Reply and card text for a create command that is saved to the workspace right away. */
+function savedReply(strategy: Strategy): { reply: string; proposal: { title: string; summary: string; rationale: string }; questions: string[] } {
+  const goals = [...(strategy.goal ? [strategy.goal] : []), ...(strategy.goals ?? [])]
+  const milestoneCount = strategy.milestones.length
+  const tasks = [...strategy.milestones.flatMap((milestone) => milestone.tasks), ...strategy.tasks]
+  const parts: string[] = []
+  if (goals.length === 1) parts.push(`goal "${goals[0]!.title}"`)
+  else if (goals.length > 1) parts.push(`${goals.length} goals`)
+  if (milestoneCount) parts.push(`${milestoneCount} milestone${milestoneCount === 1 ? '' : 's'}`)
+  if (tasks.length) parts.push(`${tasks.length} task${tasks.length === 1 ? '' : 's'}`)
+  const what = parts.join(', ') || 'the plan'
+  const firstTask = tasks[0]
+  const first = firstTask ? ` First task: ${firstTask.title}${firstTask.dueDate ? ` (${firstTask.dueDate})` : ''}.` : ''
+  const title = goals.length === 1 ? goals[0]!.title : goals.length > 1 ? `Add ${goals.length} goals` : tasks.length ? `Add ${tasks.length} task${tasks.length === 1 ? '' : 's'}` : 'Saved plan'
+  return {
+    reply: `Saved to your workspace: ${what}.${first}`,
+    proposal: {
+      title: title.slice(0, 80),
+      summary: `Added ${what} to your workspace.`.slice(0, 400),
+      rationale: strategy.assessment.slice(0, 500),
+    },
+    questions: [],
   }
 }
 
@@ -417,6 +443,7 @@ chat.post('/', async (c) => {
 
   const adjustTitle = !checkin ? adjustGoalTitle(textOnly) : null
   const createCommand = !checkin && isCreateCommand(textOnly)
+  const autoSave = createCommand && !adjustTitle
   const explicitToday = /\b(today|aaj|aj|abhi)\b/i.test(textOnly)
   const listedGoals = !checkin && !adjustTitle ? goalsFromMessage(textOnly) : null
   const bulkTasks = !checkin && !listedGoals && !adjustTitle && isAllGoalsTaskRequest(textOnly)
@@ -575,18 +602,10 @@ chat.post('/', async (c) => {
           }
           await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
-          await send({ type: 'stage', stage: 'explaining' })
-          const explained = listedGoals
-            ? {
-                reply: `I made ${listedGoals.length} goals from your list: ${listedGoals.map((goal) => goal.title).join(', ')}. Review the card and approve it — nothing is added to your workspace until you approve.`,
-                proposal: {
-                  title: `Create ${listedGoals.length} goals`,
-                  summary: `Adds ${listedGoals.length} goals to your workspace${listedGoals[0]?.targetDate ? `, each targeting ${listedGoals[0].targetDate}` : ''}: ${listedGoals.map((goal) => goal.title).join(', ')}.`.slice(0, 400),
-                  rationale: 'Uses the exact items you listed. Nothing else is added until you approve.',
-                },
-                questions: [],
-              }
-            : await explain(c.env, { brief, strategy, context })
+          // An explicit create command saves directly; other plans keep the
+          // approval card so the person still decides.
+          const explained = autoSave ? savedReply(strategy) : await explain(c.env, { brief, strategy, context })
+          if (!autoSave) await send({ type: 'stage', stage: 'explaining' })
           const hasWork = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
           const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
 
@@ -608,6 +627,11 @@ chat.post('/', async (c) => {
               .run()
             const row = await db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND id = ?`).bind(owner, proposalId).first<Row>()
             proposal = row ? mapProposal(row) : null
+            if (proposal && autoSave) {
+              await applyProposal(db, owner, proposal)
+              const saved = await db.prepare(`SELECT * FROM proposals WHERE owner_sub = ? AND id = ?`).bind(owner, proposalId).first<Row>()
+              proposal = saved ? mapProposal(saved) : proposal
+            }
           }
 
           await insert('interpreter', explained.reply, { kind: 'answer', questions: explained.questions, proposalId: proposal?.id }, now())
