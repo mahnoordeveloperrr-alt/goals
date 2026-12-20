@@ -7,7 +7,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { isChatMode, type ChatMode } from '../../shared/decision'
-import { todayKey } from '../../shared/dates'
+import { addDays, daysUntil, todayKey } from '../../shared/dates'
 import { inferPhase } from '../../shared/phase'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
@@ -68,6 +68,25 @@ const MONTHS: Record<string, string> = {
   dec: '12',
 }
 
+const NUMBER_WORDS: Record<string, number> = {
+  one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30,
+  ek: 1, aik: 1, ik: 1, do: 2, teen: 3, tin: 3, char: 4, chaar: 4, panch: 5, paanch: 5,
+  chay: 6, che: 6, chhe: 6, saat: 7, sat: 7, aath: 8, ath: 8, nau: 9, das: 10, dus: 10,
+  gyarah: 11, barah: 12, pandrah: 15, bees: 20, tees: 30,
+}
+const DAY_UNIT = '(din|dino|days?|hafte|haftey|hafta|haftay|weeks?|mahine|mahina|mahinay|months?)'
+const durationDays = (raw: string): number | null => {
+  const match = raw.trim().toLowerCase().match(new RegExp(`^(\\d{1,3}|[a-z]+)\\s*${DAY_UNIT}$`, 'i'))
+  if (!match) return null
+  const count = /^\d+$/.test(match[1]!) ? Number(match[1]) : NUMBER_WORDS[match[1]!.toLowerCase()]
+  if (!count || count < 1 || count > 365) return null
+  const unit = match[2]!.toLowerCase()
+  if (/^(din|dino|day|days)$/.test(unit)) return count
+  if (/^(haft|week)/.test(unit)) return count * 7
+  return count * 30
+}
+
 /** A concrete target date written in the message, or null. Only future dates count. */
 function deadlineFromText(text: string): string | null {
   const today = todayKey()
@@ -81,16 +100,112 @@ function deadlineFromText(text: string): string | null {
     const month = MONTHS[dMon[2]!.slice(0, 3).toLowerCase()]
     if (month) return valid(`${dMon[3]}-${month}-${dMon[1]!.padStart(2, '0')}`)
   }
+  // A day and month without a year: this year when still ahead, next year otherwise.
+  const dMonShort = text.match(/\b(\d{1,2})[-/.\s](jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i)
+  if (dMonShort) {
+    const month = MONTHS[dMonShort[2]!.slice(0, 3).toLowerCase()]
+    if (month) {
+      const year = today.slice(0, 4)
+      const thisYear = `${year}-${month}-${dMonShort[1]!.padStart(2, '0')}`
+      return valid(thisYear) ?? valid(`${Number(year) + 1}-${month}-${dMonShort[1]!.padStart(2, '0')}`)
+    }
+  }
+  const monDay = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(\d{1,2})(?:,?\s+(20\d{2}))?\b/i)
+  if (monDay) {
+    const month = MONTHS[monDay[1]!.slice(0, 3).toLowerCase()]
+    if (month) {
+      const year = monDay[3] ?? today.slice(0, 4)
+      const date = `${year}-${month}-${monDay[2]!.padStart(2, '0')}`
+      return valid(date) ?? (monDay[3] ? null : valid(`${Number(year) + 1}-${month}-${monDay[2]!.padStart(2, '0')}`))
+    }
+  }
   // "before 2027" means the last day of 2026.
   const beforeYear = text.match(/\b(?:before|phaly|pehly|pehle|se\s+pehle|sy\s+phaly)\s*(20\d{2})\b/i)
   if (beforeYear) return valid(`${Number(beforeYear[1]) - 1}-12-31`)
+  // Relative timeframes: "2 din me", "2 din baad", "kal", "next week", "3 mahine".
+  if (/\b(day\s+after\s+tomorrow|parson|parso|parsu)\b/i.test(text)) return addDays(today, 2)
+  if (/\b(tomorrow|kal)\b/i.test(text)) return addDays(today, 1)
+  if (/\b(next\s+week|agle\s+hafte|agli\s+hafta|aglay\s+haftay)\b/i.test(text)) return addDays(today, 7)
+  if (/\b(next\s+month|agle\s+mahine|agla\s+mahina|agli\s+mah)\b/i.test(text)) return addDays(today, 30)
+  const duration = text.match(new RegExp(`\\b(\\d{1,3}|[a-z]+)\\s*${DAY_UNIT}\\b`, 'i'))
+  if (duration) {
+    const days = durationDays(duration[0])
+    if (days) return valid(addDays(today, days))
+  }
   return null
+}
+
+/** A clock time in the message as HH:MM (24-hour), or null. */
+function timeFromText(text: string): string | null {
+  const match =
+    text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(?:am|pm|baje|bje)\b/i) ??
+    text.match(/\b(\d{1,2}):(\d{2})\b/)
+  if (!match) return null
+  let hour = Number(match[1])
+  const minute = Number(match[2] ?? '0')
+  const marker = /am|pm/i.exec(text)?.[0]?.toLowerCase()
+  const lower = text.toLowerCase()
+  const evening = /\b(shaam|sham|raat|evening|night|dopahar|afternoon|pm)\b/i.test(lower)
+  const morning = /\b(subah|savera|morning|am)\b/i.test(lower)
+  if (minute > 59 || hour > 23) return null
+  if (marker === 'pm') {
+    if (hour < 12) hour += 12
+  } else if (marker === 'am') {
+    if (hour === 12) hour = 0
+  } else if (evening) {
+    if (hour >= 1 && hour <= 4 && /\braat\b/i.test(lower)) {
+      // "raat 2 baje" is 02:00, not 14:00.
+    } else if (hour < 12) hour += 12
+  } else if (morning && hour === 12) {
+    hour = 0
+  } else if (!match[0].includes(':') && hour >= 1 && hour <= 7 && !morning && !evening) {
+    // A bare "7 baje" with no part of day stays 07:00.
+  }
+  if (hour > 23) return null
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
+}
+
+const PRIORITY_RANK: Record<StrategyGoal['priority'], number> = { critical: 0, high: 1, medium: 2, low: 3 }
+/** Urgency follows the date: due within 2 days is critical, within a week at least high. */
+function priorityForDeadline(deadline: string | null): StrategyGoal['priority'] | null {
+  if (!deadline) return null
+  const days = daysUntil(deadline)
+  if (days <= 2) return 'critical'
+  if (days <= 7) return 'high'
+  if (days <= 30) return 'medium'
+  return 'low'
+}
+const higherPriority = (current: StrategyGoal['priority'], deadline: string | null): StrategyGoal['priority'] => {
+  const derived = priorityForDeadline(deadline)
+  if (!derived) return current
+  return PRIORITY_RANK[derived] < PRIORITY_RANK[current] ? derived : current
+}
+
+const PRIORITY_WORD = /\b(critical|high|medium|low)\b/i
+const PRIORITY_CHANGE = /\b(karo|kar\s*do|kr\s*do|kro|karde|kar\s*de|change\s*karo|update\s*karo|set\s*karo|set\s*kar\s*do|daalo|dal\s*do|should\s+be|make\s+(them|it)|(?:hona|hone|hon|aany|aani|any|aane|aay|aayen)\s*(?:chahiye|chahiy[ei]?|chaiy[ei]?|chahye|chaye|cahiye))\b/i
+
+/** "Ye goals Critical me aane chahiye" is a priority change, not a new plan. */
+function priorityUpdateFromText(text: string): { priority: StrategyGoal['priority']; scope: 'recent' | 'all' } | null {
+  const priorityMatch = text.match(PRIORITY_WORD)
+  if (!priorityMatch || !/\bgoals?\b/i.test(text) || !PRIORITY_CHANGE.test(text)) return null
+  if (/\b(tasks?|milestones?|plan|roadmap)\b/i.test(text)) return null
+  const priority = priorityMatch[1]!.toLowerCase() as StrategyGoal['priority']
+  const recent = /\b(abhi|just|naye|naya|new|recent|upar|above|ye|yeh|in)\b/i.test(text) && /\b(banay|banaye|banayein|banayi|created|made|added)\b/i.test(text)
+  const all = /\b(sab|sbb|all|mere|meri|my)\b/i.test(text)
+  return { priority, scope: recent && !all ? 'recent' : 'all' }
 }
 
 const goalTitleOf = (item: string): string => {
   const head = item.split(/[\[\(\{]/)[0]!.replace(/\s+/g, ' ').trim()
   return (head || item.replace(/\s+/g, ' ').trim()).replace(/[:\-–,.;]+$/, '').slice(0, 100).trim()
 }
+/** Removes a trailing due clause such as "- 2 din me complete karna hai" from a goal title. */
+const cleanGoalTitle = (title: string): string =>
+  title
+    .replace(/\s*[-–:,]?\s*(?:jo\s+|which\s+)?(?:aaj|today|kal|tomorrow|\d+\s*(?:din|days?|hafte|weeks?|mahine|months?)).*?\b(?:complete|finish|khatam|mukammal|done|hona|honay|hai)\b.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[:\-–,.;]+$/, '')
+    .trim()
 
 /**
  * A numbered list such as "12 goals banao: 1: ... 2: ..." is the person naming
@@ -108,9 +223,10 @@ function goalsFromMessage(text: string): StrategyGoal[] | null {
   const seen = new Set<string>()
   const goals: StrategyGoal[] = []
   for (const item of items) {
-    const title = goalTitleOf(item)
+    const title = cleanGoalTitle(goalTitleOf(item))
     if (!title || seen.has(title.toLowerCase())) continue
     seen.add(title.toLowerCase())
+    const itemDeadline = deadlineFromText(item) ?? deadline
     const description = item.replace(/[\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600)
     const category = 'personal'
     goals.push({
@@ -119,9 +235,9 @@ function goalsFromMessage(text: string): StrategyGoal[] | null {
       category,
       phase: inferPhase({ title, description, category }),
       track: 'free',
-      horizon: 'quarter',
-      targetDate: deadline,
-      priority: deadline ? 'high' : 'medium',
+      horizon: itemDeadline && daysUntil(itemDeadline) <= 7 ? 'week' : 'quarter',
+      targetDate: itemDeadline,
+      priority: higherPriority('medium', itemDeadline),
       successMetric: '',
     })
     if (goals.length >= 30) break
@@ -135,9 +251,12 @@ function createCommandBrief(text: string): Brief {
   const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? text.trim()
   const objective = first.replace(/\s+/g, ' ').slice(0, 240) || 'Create the goal, plan and tasks the person asked for'
   const deadline = deadlineFromText(text)
+  const clock = timeFromText(text)
   const constraints: string[] = []
-  if (/\b(today|aaj|aj)\b/i.test(text)) constraints.push(`Tasks are for today (${today})`)
+  if (/\b(today|aaj|aj)\b/i.test(text) && !deadline) constraints.push(`Tasks are for today (${today})`)
   if (deadline) constraints.push(`Finish by ${deadline}`)
+  if (clock) constraints.push(`Start at ${clock} (24-hour workspace clock)`)
+  const goalDeadline = deadline ?? (/\b(today|aaj|aj)\b/i.test(text) ? today : null)
   return {
     objective,
     why: '',
@@ -151,9 +270,9 @@ function createCommandBrief(text: string): Brief {
     success_metrics: [],
     research: [],
     deadline,
-    priority: 'high',
-    horizon: 'quarter',
-    track: 'free',
+    priority: higherPriority('high', goalDeadline),
+    horizon: goalDeadline && daysUntil(goalDeadline) <= 7 ? 'week' : 'quarter',
+    track: clock ? 'timed' : 'free',
   }
 }
 
@@ -169,6 +288,41 @@ function applyScheduleOverride(brief: Brief, target: string, today: boolean): vo
     brief.constraints.push(`Finish by ${target}`)
   }
   brief.deadline = target
+  brief.priority = higherPriority(brief.priority, target)
+  const left = daysUntil(target)
+  if (left <= 7) brief.horizon = 'week'
+  else if (left <= 30 && brief.horizon !== 'week') brief.horizon = 'month'
+}
+
+/** A clock time in the message makes the plan timed and pins its tasks to that hour. */
+function applyTimeOverride(brief: Brief, time: string): void {
+  if (!brief.constraints.some((item) => item.includes(time))) brief.constraints.push(`Start at ${time} (24-hour workspace clock)`)
+  brief.track = 'timed'
+}
+
+/** Makes dates, clock times and urgency agree for a new plan, whatever the model returned. */
+function applyPlanTiming(strategy: Strategy, deadline: string | null, clockTime: string | null): void {
+  const goals = [...(strategy.goal ? [strategy.goal] : []), ...(strategy.goals ?? [])]
+  for (const goal of goals) {
+    if (deadline) goal.targetDate = deadline
+    goal.priority = higherPriority(goal.priority, goal.targetDate)
+    if (goal.targetDate) {
+      const left = daysUntil(goal.targetDate)
+      if (left <= 7) goal.horizon = 'week'
+      else if (left <= 30 && goal.horizon !== 'week') goal.horizon = 'month'
+    }
+  }
+  const target = strategy.goal ? (deadline ?? strategy.goal.targetDate) : null
+  const tasks = [...strategy.milestones.flatMap((milestone) => milestone.tasks), ...strategy.tasks]
+  for (const milestone of strategy.milestones) {
+    if (!target) continue
+    if (!milestone.dueDate || milestone.dueDate > target) milestone.dueDate = target
+  }
+  for (const task of tasks) {
+    if (target && (!task.dueDate || task.dueDate > target)) task.dueDate = target
+    task.priority = higherPriority(task.priority, task.dueDate)
+    if (clockTime && !task.startTime) task.startTime = clockTime
+  }
 }
 
 /** Last resort for a create command: one dated task so the request never ends as an answer. */
@@ -181,13 +335,13 @@ function fallbackTaskStrategy(text: string, today: boolean): Strategy {
     title,
     detail: '',
     dueDate: today ? todayKey() : deadlineFromText(text),
-    startTime: null,
+    startTime: timeFromText(text),
     estimateMinutes: null,
     priority: 'high' as const,
     goalTitle: null,
   }
   return {
-    assessment: 'One dated task was prepared from the request. Nothing is saved until the person approves.',
+    assessment: 'One dated task was prepared from the request.',
     approach: ['Keep the task in the person\'s own words'],
     goal: null,
     milestones: [],
@@ -199,19 +353,59 @@ function fallbackTaskStrategy(text: string, today: boolean): Strategy {
   }
 }
 
+/** True when the command itself asks for a new goal (before any colon or list body). */
+function isGoalCommand(text: string): boolean {
+  const command = text.split(/[:\n]/)[0] ?? text
+  return (
+    /\bgoals?\b[\s\S]{0,50}?\b(bana\w*|bna\w*|create\w*|add|make|likho|ready\s*karo|set\s*karo)\b/i.test(command) ||
+    /\b(bana\w*|bna\w*|create\w*|add|make|likho|ready\s*karo)\b[\s\S]{0,40}?\bgoals?\b/i.test(command)
+  )
+}
+
+/** A goal built straight from the command when the Strategist returned no goal. */
+function goalFromText(text: string, deadline: string | null, clockTime: string | null): StrategyGoal | null {
+  const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? text.trim()
+  const afterColon = first.includes(':') ? first.slice(first.indexOf(':') + 1).trim() : ''
+  let raw = afterColon || first
+  if (!afterColon) {
+    raw = raw
+      .replace(/^.*?\b(?:goal|goals)\b\s*(?:bana\w*|bna\w*|create\w*|add|make|likho|ready\s*karo|set\s*karo)\s*(?:jo|which|that|jis)?\s*/i, '')
+      .replace(/\b(?:complete|finish|khatam|mukammal|done|hona|honay)\b.*$/i, '')
+  }
+  const title = cleanGoalTitle(raw.replace(/\s+/g, ' ').trim()).slice(0, 100)
+  if (!title) return null
+  const description = first.replace(/[\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 600)
+  const category = 'personal'
+  return {
+    title,
+    description,
+    category,
+    phase: inferPhase({ title, description, category }),
+    track: clockTime ? 'timed' : 'free',
+    horizon: deadline && daysUntil(deadline) <= 7 ? 'week' : 'quarter',
+    targetDate: deadline,
+    priority: higherPriority('medium', deadline),
+    successMetric: '',
+  }
+}
+
 /** Reply and card text for a create command that is saved to the workspace right away. */
 function savedReply(strategy: Strategy): { reply: string; proposal: { title: string; summary: string; rationale: string }; questions: string[] } {
   const goals = [...(strategy.goal ? [strategy.goal] : []), ...(strategy.goals ?? [])]
   const milestoneCount = strategy.milestones.length
   const tasks = [...strategy.milestones.flatMap((milestone) => milestone.tasks), ...strategy.tasks]
   const parts: string[] = []
-  if (goals.length === 1) parts.push(`goal "${goals[0]!.title}"`)
-  else if (goals.length > 1) parts.push(`${goals.length} goals`)
+  if (goals.length === 1) {
+    const goal = goals[0]!
+    const detail = [goal.targetDate ? `target ${goal.targetDate}` : '', goal.priority].filter(Boolean).join(', ')
+    parts.push(`goal "${goal.title}"${detail ? ` (${detail})` : ''}`)
+  } else if (goals.length > 1) parts.push(`${goals.length} goals`)
   if (milestoneCount) parts.push(`${milestoneCount} milestone${milestoneCount === 1 ? '' : 's'}`)
   if (tasks.length) parts.push(`${tasks.length} task${tasks.length === 1 ? '' : 's'}`)
   const what = parts.join(', ') || 'the plan'
   const firstTask = tasks[0]
-  const first = firstTask ? ` First task: ${firstTask.title}${firstTask.dueDate ? ` (${firstTask.dueDate})` : ''}.` : ''
+  const when = firstTask ? [firstTask.dueDate, firstTask.startTime].filter(Boolean).join(' ') : ''
+  const first = firstTask ? ` First task: ${firstTask.title}${when ? ` (${when})` : ''}.` : ''
   const title = goals.length === 1 ? goals[0]!.title : goals.length > 1 ? `Add ${goals.length} goals` : tasks.length ? `Add ${tasks.length} task${tasks.length === 1 ? '' : 's'}` : 'Saved plan'
   return {
     reply: `Saved to your workspace: ${what}.${first}`,
@@ -227,7 +421,7 @@ function savedReply(strategy: Strategy): { reply: string; proposal: { title: str
 function goalListStrategy(goals: StrategyGoal[]): Strategy {
   const dated = goals.some((goal) => goal.targetDate)
   return {
-    assessment: `Created ${goals.length} goals from the person's own list${dated ? `, each targeting ${goals.find((goal) => goal.targetDate)?.targetDate}` : ''}. Nothing is saved until the person approves.`,
+    assessment: `Created ${goals.length} goals from the person's own list${dated ? `, each targeting ${goals.find((goal) => goal.targetDate)?.targetDate}` : ''}.`,
     approach: ['Each numbered item becomes one goal with its own words kept', 'Every goal starts in the phase that matches its title'],
     goal: null,
     goals,
@@ -240,7 +434,6 @@ function goalListStrategy(goals: StrategyGoal[]): Strategy {
   }
 }
 
-const PRIORITY_RANK: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3 }
 const MAX_REVIEW_GOALS = 5
 /** A task for every goal can cover the whole workspace; the output budget is sized for this. */
 const MAX_ALL_GOALS = 60
@@ -442,9 +635,12 @@ chat.post('/', async (c) => {
     .run()
 
   const adjustTitle = !checkin ? adjustGoalTitle(textOnly) : null
-  const createCommand = !checkin && isCreateCommand(textOnly)
+  const priorityCommand = !checkin && !adjustTitle ? priorityUpdateFromText(textOnly) : null
+  const createCommand = !checkin && !priorityCommand && isCreateCommand(textOnly)
   const autoSave = createCommand && !adjustTitle
+  const goalCommand = autoSave && isGoalCommand(textOnly)
   const explicitToday = /\b(today|aaj|aj|abhi)\b/i.test(textOnly)
+  const clockTime = timeFromText(textOnly)
   const listedGoals = !checkin && !adjustTitle ? goalsFromMessage(textOnly) : null
   const bulkTasks = !checkin && !listedGoals && !adjustTitle && isAllGoalsTaskRequest(textOnly)
   const wantsGoals =
@@ -514,7 +710,7 @@ chat.post('/', async (c) => {
       const mode: ChatMode = checkin
         ? 'execution'
         : requestedMode === 'auto'
-          ? wantsGoals || createCommand
+          ? wantsGoals || createCommand || priorityCommand
             ? 'execution'
             : looksLikeDecision(textOnly)
               ? 'think'
@@ -543,8 +739,28 @@ chat.post('/', async (c) => {
         // Manzil Core routes the turn to one specialist. Reviews, adjustments and
         // check-ins stay in the planning loop; recovery and teaching go straight
         // to their own agents; everything else uses the Interpreter and Strategist.
-        const route = checkin || wantsGoals || createCommand ? 'turn' : coreRoute(textOnly)
-        if (route === 'recover') {
+        const route = checkin || wantsGoals || createCommand || priorityCommand ? 'turn' : coreRoute(textOnly)
+        if (priorityCommand) {
+          await send({ type: 'stage', stage: 'understanding' })
+          const activeGoals = (await listGoals(db, owner, false)).filter((goal) => goal.status === 'active')
+          let targets = activeGoals
+          if (priorityCommand.scope === 'recent' && activeGoals.length) {
+            const newest = Math.max(...activeGoals.map((goal) => goal.createdAt))
+            targets = activeGoals.filter((goal) => goal.createdAt >= newest - 12 * 60 * 60 * 1000)
+          }
+          if (targets.length) {
+            const at = now()
+            await db.batch(
+              targets.map((goal) =>
+                db.prepare(`UPDATE goals SET priority = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(priorityCommand.priority, at, owner, goal.id),
+              ),
+            )
+          }
+          const reply = targets.length
+            ? `Set priority to ${priorityCommand.priority} for ${targets.length} goal${targets.length === 1 ? '' : 's'}: ${targets.map((goal) => goal.title).join(', ')}.`
+            : 'No active goals found to update.'
+          await insert('interpreter', reply, { kind: 'answer' }, now())
+        } else if (route === 'recover') {
         await send({ type: 'stage', stage: 'recovering' })
         const accountability = await loadAccountability(db, owner)
         const reply = await recover(c.env, { context, accountability: accountability.context, history, message: promptText })
@@ -574,8 +790,11 @@ chat.post('/', async (c) => {
           : bulkTasks && reviewGoals.length
             ? reviewBrief(reviewGoals, reviewMemories)
             : understanding?.brief ?? (reviewGoals.length ? reviewBrief(reviewGoals, reviewMemories) : createCommand ? createCommandBrief(textOnly) : null)
-        const targetDeadline = explicitToday ? todayKey() : deadlineFromText(textOnly)
-        if (brief && createCommand && !listedGoals && targetDeadline) applyScheduleOverride(brief, targetDeadline, explicitToday)
+        const parsedDeadline = deadlineFromText(textOnly)
+        const targetDeadline = parsedDeadline ?? (explicitToday ? todayKey() : null)
+        const forToday = explicitToday && !parsedDeadline
+        if (brief && createCommand && !listedGoals && targetDeadline) applyScheduleOverride(brief, targetDeadline, forToday)
+        if (brief && createCommand && clockTime) applyTimeOverride(brief, clockTime)
 
         if (!brief) {
           await insert('interpreter', understanding!.reply, { kind: 'answer', questions: understanding!.questions }, now())
@@ -596,10 +815,26 @@ chat.post('/', async (c) => {
                   focus: reviewGoals.map((goal) => goal.title),
                   research: research || undefined,
                 })
+          // The Strategist sometimes returns no goal for a clear "goal banao"
+          // command. Build the goal from the person's own words instead.
+          if (goalCommand && !wantsGoals && !bulkTasks && !strategy.goal && !strategy.goals?.length) {
+            const goal = goalFromText(textOnly, targetDeadline, clockTime)
+            if (goal) {
+              strategy = {
+                ...strategy,
+                goal,
+                assessment: strategy.assessment || `Created the goal "${goal.title}" from the request.`,
+                approach: strategy.approach.length ? strategy.approach : ['Use the title and deadline from the request'],
+              }
+            }
+          }
           const planned = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
           if (!planned && createCommand && !reviewGoals.length) {
-            strategy = fallbackTaskStrategy(textOnly, explicitToday)
+            strategy = fallbackTaskStrategy(textOnly, forToday)
           }
+          // Dates, clock times and urgency are set here, never left to chance:
+          // a goal due within two days is critical even if the model said medium.
+          if (createCommand) applyPlanTiming(strategy, listedGoals ? null : targetDeadline, clockTime)
           await insert('strategist', strategy.assessment, { kind: 'strategy', strategy }, now())
 
           // An explicit create command saves directly; other plans keep the
