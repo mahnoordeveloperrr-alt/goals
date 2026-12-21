@@ -1,12 +1,12 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Diamond, Plus, Target } from 'lucide-react'
+import { CalendarDays, ChevronLeft, ChevronRight, Diamond, Plus, Target, Trash2 } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { MONTHS, WEEKDAYS, addDays, dueLabel, parseDay, shortDate, startOfWeek, todayKey } from '../../shared/dates'
 import type { Milestone, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, Card, EmptyState, Input, LoadError, Segmented, useToast } from '../components/ui'
-import { useCreateTask, useTimeline, useUpdateTask } from '../lib/api'
+import { Button, Card, ConfirmDialog, EmptyState, Input, LoadError, Segmented, useToast } from '../components/ui'
+import { useCreateTask, useDeleteGoal, useDeleteMilestone, useDeleteTask, useTimeline, useUpdateTask } from '../lib/api'
 import { PRIORITY_DOT } from '../lib/format'
 import { cx } from '../lib/cx'
 import { TaskRow } from './GoalDetail'
@@ -55,6 +55,9 @@ export function CalendarPage() {
   const { data, isLoading, isError, refetch } = useTimeline()
   const updateTask = useUpdateTask()
   const createTask = useCreateTask()
+  const deleteTask = useDeleteTask()
+  const deleteMilestone = useDeleteMilestone()
+  const deleteGoal = useDeleteGoal()
   const toast = useToast()
   const today = todayKey()
   const [anchor, setAnchor] = useState(today)
@@ -62,6 +65,7 @@ export function CalendarPage() {
   const [view, setView] = useState<View>(initialView)
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<{ kind: 'goal' | 'milestone' | 'task'; id: string; goalId?: string; title: string } | null>(null)
   const detailRef = useRef<HTMLDivElement>(null)
 
   const goals = data?.goals ?? []
@@ -158,6 +162,19 @@ export function CalendarPage() {
       },
     )
 
+  const doDelete = () => {
+    if (!confirmDelete) return
+    const done = () => {
+      setConfirmDelete(null)
+      setAdding(false)
+      toast('Deleted')
+    }
+    const fail = (error: unknown) => toast(error instanceof Error ? error.message : 'Could not delete', 'danger')
+    if (confirmDelete.kind === 'task') deleteTask.mutate(confirmDelete.id, { onSuccess: done, onError: fail })
+    else if (confirmDelete.kind === 'milestone') deleteMilestone.mutate({ goalId: confirmDelete.goalId!, id: confirmDelete.id }, { onSuccess: done, onError: fail })
+    else deleteGoal.mutate(confirmDelete.id, { onSuccess: done, onError: fail })
+  }
+
   const submitTask = () => {
     const value = title.trim()
     if (!value || !selected) return
@@ -253,32 +270,70 @@ export function CalendarPage() {
 
                     <div className="mt-3 space-y-1.5">
                       {dayGoals.map((item) => (
-                        <Link
-                          key={item.id}
-                          to={`/goals/${item.id}`}
-                          className="flex flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-3 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
-                        >
-                          <Target className="size-3.5 shrink-0" />
-                          <span className="min-w-0 flex-1">{item.title}</span>
-                          <span className="shrink-0 text-[11px] font-normal">{item.detail}</span>
-                        </Link>
+                        <div key={item.id} className="flex items-center gap-1.5">
+                          <Link
+                            to={`/goals/${item.id}`}
+                            className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-3 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
+                          >
+                            <Target className="size-3.5 shrink-0" />
+                            <span className="min-w-0 flex-1">{item.title}</span>
+                            <span className="shrink-0 text-[11px] font-normal">{item.detail}</span>
+                          </Link>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Delete goal ${item.title}`}
+                            className="size-7 shrink-0 text-faint hover:text-danger"
+                            onClick={() => setConfirmDelete({ kind: 'goal', id: item.id, title: item.title })}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
                       ))}
-                      {dayMilestones.map((item) => (
-                        <p key={item.id} className="flex flex-wrap items-baseline gap-2 rounded-tile bg-accent-soft px-3 py-2 text-[12.5px] text-accent">
-                          <Diamond className="size-3 shrink-0 translate-y-0.5" />
-                          <span className="min-w-0 flex-1 font-medium">{item.title}</span>
-                          <span className="text-[11px] text-accent/80">{item.detail}</span>
-                        </p>
-                      ))}
+                      {dayMilestones.map((item) => {
+                        const milestone = milestones.find((entry) => entry.id === item.id)
+                        return (
+                          <div key={item.id} className="flex items-start gap-1.5 rounded-tile bg-accent-soft px-3 py-2 text-[12.5px] text-accent">
+                            <Diamond className="mt-0.5 size-3 shrink-0" />
+                            <div className="min-w-0 flex-1">
+                              <p className="flex flex-wrap items-baseline gap-2">
+                                <span className="min-w-0 flex-1 font-medium">{item.title}</span>
+                                <span className="text-[11px] text-accent/80">{item.detail}</span>
+                              </p>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Delete milestone ${item.title}`}
+                              className="size-6 shrink-0 text-accent/70 hover:text-danger"
+                              onClick={() => setConfirmDelete({ kind: 'milestone', id: item.id, goalId: milestone?.goalId, title: item.title })}
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        )
+                      })}
                       {open.map((task) => (
-                        <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                        <TaskRow
+                          key={task.id}
+                          task={task}
+                          hideDate
+                          onToggle={() => toggleTask(task)}
+                          onDelete={() => setConfirmDelete({ kind: 'task', id: task.id, title: task.title })}
+                        />
                       ))}
                       {done.length > 0 && (
                         <details className="pt-1">
                           <summary className="cursor-pointer text-[11.5px] text-faint hover:text-fg">Show {done.length} completed</summary>
                           <div className="mt-1.5 space-y-1.5">
                             {done.map((task) => (
-                              <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                              <TaskRow
+                                key={task.id}
+                                task={task}
+                                hideDate
+                                onToggle={() => toggleTask(task)}
+                                onDelete={() => setConfirmDelete({ kind: 'task', id: task.id, title: task.title })}
+                              />
                             ))}
                           </div>
                         </details>
@@ -459,15 +514,24 @@ export function CalendarPage() {
                         <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">Goal target date</h3>
                         <ul className="mt-1.5 space-y-1.5">
                           {selectedGoals.map((item) => (
-                            <li key={item.id}>
+                            <li key={item.id} className="flex items-center gap-1.5">
                               <Link
                                 to={`/goals/${item.id}`}
-                                className="flex flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-2.5 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
+                                className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-2.5 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
                               >
                                 <Target className="size-3.5 shrink-0" />
                                 <span className="min-w-0 flex-1">{item.title}</span>
                                 <span className="shrink-0 text-[10.5px] font-normal">{item.detail}</span>
                               </Link>
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Delete goal ${item.title}`}
+                                className="size-7 shrink-0 text-faint hover:text-danger"
+                                onClick={() => setConfirmDelete({ kind: 'goal', id: item.id, title: item.title })}
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
                             </li>
                           ))}
                         </ul>
@@ -482,16 +546,27 @@ export function CalendarPage() {
                             const milestone = milestones.find((entry) => entry.id === item.id) as Milestone | undefined
                             return (
                               <li key={item.id} className="rounded-tile bg-accent-soft px-2.5 py-2 text-accent">
-                                <p className="flex items-start gap-1.5 text-[12.5px] font-medium leading-snug">
+                                <div className="flex items-start gap-1.5">
                                   <Diamond className="mt-0.5 size-3 shrink-0" />
-                                  <span className="min-w-0 flex-1">{item.title}</span>
-                                </p>
-                                <p className="mt-0.5 text-[10.5px] text-accent/80">{item.detail}</p>
-                                {milestone?.goalId && (
-                                  <Link to={`/goals/${milestone.goalId}`} className="mt-1 inline-block text-[10.5px] underline underline-offset-2">
-                                    Open goal
-                                  </Link>
-                                )}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="text-[12.5px] font-medium leading-snug">{item.title}</p>
+                                    <p className="mt-0.5 text-[10.5px] text-accent/80">{item.detail}</p>
+                                    {milestone?.goalId && (
+                                      <Link to={`/goals/${milestone.goalId}`} className="mt-1 inline-block text-[10.5px] underline underline-offset-2">
+                                        Open goal
+                                      </Link>
+                                    )}
+                                  </div>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Delete milestone ${item.title}`}
+                                    className="size-6 shrink-0 text-accent/70 hover:text-danger"
+                                    onClick={() => setConfirmDelete({ kind: 'milestone', id: item.id, goalId: milestone?.goalId, title: item.title })}
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
+                                </div>
                               </li>
                             )
                           })}
@@ -506,14 +581,26 @@ export function CalendarPage() {
                         </h3>
                         <div className="mt-1.5 space-y-1.5">
                           {openTasks.map((task) => (
-                            <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                            <TaskRow
+                              key={task.id}
+                              task={task}
+                              hideDate
+                              onToggle={() => toggleTask(task)}
+                              onDelete={() => setConfirmDelete({ kind: 'task', id: task.id, title: task.title })}
+                            />
                           ))}
                           {doneTasks.length > 0 && (
                             <details className="mt-1">
                               <summary className="cursor-pointer text-[11px] text-faint hover:text-fg">Show {doneTasks.length} completed</summary>
                               <div className="mt-1.5 space-y-1.5">
                                 {doneTasks.map((task) => (
-                                  <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                                  <TaskRow
+                                    key={task.id}
+                                    task={task}
+                                    hideDate
+                                    onToggle={() => toggleTask(task)}
+                                    onDelete={() => setConfirmDelete({ kind: 'task', id: task.id, title: task.title })}
+                                  />
                                 ))}
                               </div>
                             </details>
@@ -528,6 +615,20 @@ export function CalendarPage() {
           </div>
         )}
       </PageBody>
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onClose={() => setConfirmDelete(null)}
+        onConfirm={doDelete}
+        loading={deleteTask.isPending || deleteMilestone.isPending || deleteGoal.isPending}
+        title={confirmDelete?.kind === 'task' ? 'Delete task?' : confirmDelete?.kind === 'milestone' ? 'Delete milestone?' : 'Delete goal?'}
+        description={
+          confirmDelete?.kind === 'task'
+            ? `"${confirmDelete.title}" will be removed from the calendar and everywhere else in your workspace.`
+            : confirmDelete?.kind === 'milestone'
+              ? `"${confirmDelete?.title ?? ''}" will be removed from its goal and the calendar. Tasks linked to it stay, without the milestone.`
+              : `"${confirmDelete?.title ?? ''}" will be deleted with all its milestones, tasks and roadmap. This cannot be undone.`
+        }
+      />
     </>
   )
 }

@@ -629,7 +629,13 @@ export function TaskRow({ task, milestone, onToggle, onDelete, hideDate }: { tas
         </p>
       </div>
       {onDelete && (
-        <Button variant="ghost" size="icon-sm" aria-label="Delete task" className="size-6 opacity-0 transition-opacity group-hover:opacity-100" onClick={onDelete}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Delete task"
+          className="size-6 shrink-0 text-faint transition-opacity hover:text-danger sm:opacity-0 sm:group-hover:opacity-100"
+          onClick={onDelete}
+        >
           <Trash2 className="size-3.5" />
         </Button>
       )}
