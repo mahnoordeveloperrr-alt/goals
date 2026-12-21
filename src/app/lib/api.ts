@@ -79,7 +79,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
