@@ -71,7 +71,7 @@ export function Goals() {
   )
   // A search looks at every goal, not only the ones in the chosen status tab.
   const filtered = searching ? items.filter((goal) => goalMatches(goal, needle)) : inFilter
-  // Due first: active goals past their due date or 10%+ behind schedule.
+  // Due first: active goals whose date has passed and are not finished.
   const dueGoals = filtered.filter((goal) => isGoalDue(goal, today))
   const otherGoals = filtered.filter((goal) => !isGoalDue(goal, today))
 
@@ -253,7 +253,7 @@ export function Goals() {
                   </span>
                 </h2>
                 <p className="mt-1.5 px-1 text-[11.5px] text-faint">
-                  Past their target date or more than 10% behind schedule. They stay in Due until you finish, pause or archive them.
+                  Their date has passed and they are not finished. They stay in Due until you finish, pause or archive them.
                 </p>
                 <div className="mt-2.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                   {dueGoals.map((goal) => (
@@ -348,7 +348,7 @@ function GoalCard({ goal }: { goal: Goal }) {
   const today = todayKey()
   const due = goalDueState(goal, today)
   const dueNote = goalDueNote(goal, today)
-  const dueText = due.overdueDays > 0 ? dueLabel(due.dueDate, today) : `Behind ${due.behindBy}%`
+  const dueText = dueLabel(due.dueDate, today)
   const nextStep = goal.steps.find((step) => !step.done)
   // "Plan" is any work written for the goal: roadmap steps, milestones or
   // tasks. Every approved plan writes at least one of them.

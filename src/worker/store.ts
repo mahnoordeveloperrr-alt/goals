@@ -456,7 +456,7 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
       }),
     )
     lines.push(`Goal tracks (money = stopped only by money, free = time only, timed = fixed clock hours): ${(['money', 'free', 'timed'] as const).map((track) => `${track} ${goals.filter((goal) => goal.track === track).length}`).join(', ')}`)
-    lines.push(`Goals due now (past their target/horizon date or 10%+ behind expected progress, kept due until achieved): ${dueGoals.length}${dueGoals.length ? ` — ${dueGoals.slice(0, 10).map((goal) => `${goal.title} (${goalDueNote(goal, today)})`).join('; ')}` : ''}`)
+    lines.push(`Goals due now (their target/horizon date has passed and they are not finished, kept due until achieved): ${dueGoals.length}${dueGoals.length ? ` — ${dueGoals.slice(0, 10).map((goal) => `${goal.title} (${goalDueNote(goal, today)})`).join('; ')}` : ''}`)
     lines.push(`Open goals:\n${detail.join('\n')}`)
   }
   if (tasks.length) {
@@ -527,7 +527,7 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
   }
   const orderedGoals = [...goals].sort((a, b) => Number(isGoalDue(b, today)) - Number(isGoalDue(a, today)))
   if (orderedGoals.some((goal) => isGoalDue(goal, today))) {
-    lines.push('Goals marked DUE are overdue or 10%+ behind expected progress. Plan them first, starting today or tomorrow, at priority critical. They stay due until achieved.')
+    lines.push('Goals marked DUE are past their due date and still open. Plan them first, starting today or tomorrow, at priority critical. They stay due until achieved.')
   }
   for (const goal of orderedGoals.slice(0, 12)) {
     const tasks = await listTasks(db, owner, { goalId: goal.id, limit: 20 })

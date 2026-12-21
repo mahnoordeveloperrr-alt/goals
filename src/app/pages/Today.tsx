@@ -1,5 +1,6 @@
 import { Check, ChevronLeft, ChevronRight, Repeat, Target } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 
 import { WEEKDAYS, addDays, dayKey, daysLabel, dueLabel, parseDay, todayKey, weekdayOf } from '../../shared/dates'
 import type { Habit, Task } from '../../shared/types'
@@ -45,6 +46,11 @@ export function TodayPage() {
   const tasks = (timeline?.tasks ?? []).filter((task: Task) => task.dueDate === selected)
   const openTasks = tasks.filter((task) => task.status !== 'done')
   const doneTasks = tasks.filter((task) => task.status === 'done')
+  // Unfinished work from earlier days stays in Due on Today until it is done.
+  const overdueTasks = isToday ? (timeline?.tasks ?? []).filter((task: Task) => task.status !== 'done' && task.dueDate && task.dueDate < today) : []
+  const overdueGoals = isToday
+    ? (overview.data?.goals ?? []).filter((goal) => goal.status === 'active' && goal.targetDate && goal.targetDate < today)
+    : []
   // Only the habits scheduled on the chosen weekday show up on that day.
   const isoDay = weekdayOf(selected)
   const habits = (habitsData?.items ?? []).filter((habit) => habit.days.includes(isoDay))
@@ -137,6 +143,44 @@ export function TodayPage() {
           </p>
           {isFuture && <p className="text-[11.5px] text-warning">Future day — habits cannot be ticked yet.</p>}
         </div>
+        {!isLoading && isToday && (overdueTasks.length > 0 || overdueGoals.length > 0) && (
+          <section className="mb-6 rounded-card border border-danger/25 bg-danger-soft/25 p-3.5">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 className="text-[13px] font-semibold text-danger">Due</h2>
+              <span className="text-[11.5px] text-faint">
+                Past their date and not finished — {overdueTasks.length + overdueGoals.length} item{overdueTasks.length + overdueGoals.length === 1 ? '' : 's'}, they stay here until done
+              </span>
+            </div>
+            {overdueGoals.length > 0 && (
+              <div className="mb-2 space-y-1.5">
+                {overdueGoals.map((goal) => (
+                  <Link
+                    key={goal.id}
+                    to={`/goals/${goal.id}`}
+                    className="flex flex-wrap items-center gap-2 rounded-tile bg-surface px-3 py-2 text-[12.5px] shadow-card transition-colors hover:bg-surface-2"
+                  >
+                    <Target className="size-3.5 shrink-0 text-danger" />
+                    <span className="min-w-0 flex-1 font-medium">{goal.title}</span>
+                    <span className="shrink-0 text-[11px] font-medium text-danger">{dueLabel(goal.targetDate, today)}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+            {overdueTasks.length > 0 && (
+              <div className="space-y-1.5">
+                {overdueTasks.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    onToggle={() =>
+                      updateTask.mutate({ id: task.id, patch: { status: 'done' } }, { onSuccess: () => toast('Done'), onError: () => toast('Could not update', 'danger') })
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
         {isLoading ? (
           <div className="space-y-3">
             {[0, 1, 2].map((i) => (
