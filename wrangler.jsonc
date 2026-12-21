@@ -17,8 +17,8 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "manzil", "database_id": "00000000-0000-0000-0000-000000000000" }
   ],
-  // Every 6 hours: due World Radar scans, Web Push for new urgent alerts,
-  // daily check-in and deadline warnings.
-  "triggers": { "crons": ["0 */6 * * *"] },
+  // Every hour: one-hour-before due-date warnings and daily check-ins. World
+  // Radar scans still run at most once every 6 hours inside the tick.
+  "triggers": { "crons": ["0 * * * *"] },
   "observability": { "enabled": true }
 }

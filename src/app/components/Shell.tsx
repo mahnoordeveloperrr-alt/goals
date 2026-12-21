@@ -47,6 +47,7 @@ import { Avatar, Button } from './ui'
 import { ThemeToggle } from './ThemeToggle'
 import { InstallPrompt } from './InstallPrompt'
 import { BottomNav } from './BottomNav'
+import { DueSoonWatcher } from './DueSoon'
 
 const NAV_GROUPS = [
   {
@@ -182,6 +183,7 @@ export function Shell() {
       </div>
       <InstallPrompt />
       <BottomNav />
+      <DueSoonWatcher />
     </div>
   )
 }

@@ -19,16 +19,33 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   return Notification.requestPermission()
 }
 
-export function showLocalNotification(title: string, body: string, tag = 'manzil'): void {
+export type LocalNotificationOptions = {
+  url?: string
+  extendUrl?: string
+  keepUrl?: string
+  actions?: { action: string; title: string }[]
+}
+
+export function showLocalNotification(title: string, body: string, tag = 'manzil', options: LocalNotificationOptions = {}): void {
   if (!notificationsSupported() || Notification.permission !== 'granted') return
+  const data = { url: options.url ?? '/', extendUrl: options.extendUrl ?? '', keepUrl: options.keepUrl ?? '' }
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.ready
-      .then((reg) => reg.showNotification(title, { body, icon: '/icon.svg', badge: '/icon.svg', tag }))
+      .then((reg) =>
+        reg.showNotification(title, {
+          body,
+          icon: '/icon.svg',
+          badge: '/icon.svg',
+          tag,
+          data,
+          ...(options.actions?.length ? { actions: options.actions } : {}),
+        } as NotificationOptions),
+      )
       .catch(() => {
-        try { new Notification(title, { body, icon: '/icon.svg', tag }) } catch { /* ignore */ }
+        try { new Notification(title, { body, icon: '/icon.svg', tag, data } as NotificationOptions) } catch { /* ignore */ }
       })
   } else {
-    try { new Notification(title, { body, icon: '/icon.svg', tag }) } catch { /* ignore */ }
+    try { new Notification(title, { body, icon: '/icon.svg', tag, data } as NotificationOptions) } catch { /* ignore */ }
   }
 }
 

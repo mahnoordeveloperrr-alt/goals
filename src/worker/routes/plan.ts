@@ -4,6 +4,8 @@
 import { Hono } from 'hono'
 
 import { MONTHS, addDays, isDateKey, parseDay, shortDate, startOfWeek, todayKey, utcDayKey, weekLabel, WEEKDAYS } from '../../shared/dates'
+import { dueMomentMs, isDueSoon, minutesUntilDue, type DueSoonItem } from '../../shared/dueTime'
+import { goalDueDate } from '../../shared/goalDue'
 import type { Period, PlanBucket } from '../../shared/types'
 import { privateJson } from '../auth'
 import type { AppContext } from '../env'
@@ -13,6 +15,46 @@ import { oneOf } from '../validate'
 export const insights = new Hono<AppContext>()
 
 insights.get('/overview', async (c) => privateJson(c, await overview(c.get('db'), c.get('user').sub)))
+
+// Open tasks and active goals whose due moment is at most one hour away. The
+// app asks whether to move the date or keep it.
+insights.get('/deadlines/due-soon', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const nowMs = Date.now()
+  const [tasks, goals] = await Promise.all([listTasks(db, owner, { openOnly: true, limit: 500 }), listGoals(db, owner, false)])
+  const items: DueSoonItem[] = []
+  for (const task of tasks) {
+    if (!task.dueDate || !isDueSoon(task.dueDate, task.startTime, nowMs)) continue
+    items.push({
+      kind: 'task',
+      id: task.id,
+      title: task.title,
+      dueDate: task.dueDate,
+      startTime: task.startTime,
+      goalId: task.goalId,
+      dueAt: dueMomentMs(task.dueDate, task.startTime),
+      minutesLeft: minutesUntilDue(task.dueDate, task.startTime, nowMs),
+    })
+  }
+  for (const goal of goals) {
+    if (goal.status !== 'active') continue
+    const dueDate = goalDueDate(goal)
+    if (!isDueSoon(dueDate, null, nowMs)) continue
+    items.push({
+      kind: 'goal',
+      id: goal.id,
+      title: goal.title,
+      dueDate,
+      startTime: null,
+      goalId: goal.id,
+      dueAt: dueMomentMs(dueDate, null),
+      minutesLeft: minutesUntilDue(dueDate, null, nowMs),
+    })
+  }
+  items.sort((a, b) => a.dueAt - b.dueAt)
+  return privateJson(c, { now: nowMs, windowMinutes: 60, items })
+})
 
 insights.get('/timeline', async (c) => {
   const db = c.get('db')

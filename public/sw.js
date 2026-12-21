@@ -4,7 +4,7 @@
 // but remains readable when the connection drops. Other API/auth routes stay
 // network-only: a cached 401 or a stale plan would be worse than an honest
 // failure.
-const SHELL_CACHE = 'manzil-shell-v5'
+const SHELL_CACHE = 'manzil-shell-v6'
 const DATA_CACHE = 'manzil-data-v3'
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon.svg']
 
@@ -103,14 +103,16 @@ self.addEventListener('push', (event) => {
       icon: '/icon.svg',
       badge: '/icon.svg',
       tag: data.tag || 'manzil-checkin',
-      data: data.url ? { url: data.url } : {},
+      data: { url: data.url || '/', extendUrl: data.extendUrl || '', keepUrl: data.keepUrl || '' },
+      ...(Array.isArray(data.actions) && data.actions.length ? { actions: data.actions } : {}),
     }),
   )
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = event.notification.data?.url || '/'
+  const data = event.notification.data || {}
+  const url = event.action === 'extend' && data.extendUrl ? data.extendUrl : event.action === 'keep' && data.keepUrl ? data.keepUrl : data.url || '/'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {

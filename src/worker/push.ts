@@ -147,7 +147,10 @@ export interface PushMessage {
   title: string
   body: string
   url?: string
+  extendUrl?: string
+  keepUrl?: string
   tag?: string
+  actions?: { action: string; title: string }[]
 }
 
 export interface PushResult {
@@ -168,7 +171,10 @@ export async function sendPushToOwner(env: Env, db: D1Database, owner: string, m
     title: message.title,
     body: message.body,
     url: message.url ?? '/',
+    extendUrl: message.extendUrl ?? '',
+    keepUrl: message.keepUrl ?? '',
     tag: message.tag ?? 'manzil',
+    actions: message.actions ?? [],
   })
   for (const subscription of subscriptions) {
     try {

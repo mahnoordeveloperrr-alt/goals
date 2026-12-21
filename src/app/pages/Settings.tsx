@@ -122,7 +122,7 @@ export function Settings() {
               <Bell className="size-4 text-accent" /> Notifications
             </h2>
             <p className="mt-1 text-[12px] leading-relaxed text-muted">
-              Daily check-in reminders. Browser notifications work while this app or its PWA is installed.
+              Daily check-in reminders and a one-hour-before warning for due tasks and goals, asking whether to move the date. Browser notifications work while this app or its PWA is installed.
             </p>
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
               <div className="min-w-0">

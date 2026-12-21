@@ -4,6 +4,8 @@
 // alerts and daily check-ins/deadline warnings, once per day each.
 
 import { daysUntil, todayKey } from '../shared/dates'
+import { isDueSoon, minutesUntilDue } from '../shared/dueTime'
+import { goalDueDate } from '../shared/goalDue'
 import type { RadarAlert, RadarCategoryCoverage, RadarScanResult } from '../shared/types'
 import { RADAR_CATEGORY_META } from '../shared/radar'
 import { aiConfigured } from './ai'
@@ -12,7 +14,7 @@ import type { Env } from './env'
 import { analyseRadar, fetchRadarFindings, planRadarQueries, type RadarDraft, type RadarFindings } from './agents/radar'
 import { getRadarSettings, listRadarAlerts, mapRadarScan } from './agents/radarBoard'
 import { pushConfigured, sendPushToOwner } from './push'
-import { getProfile, listGoals } from './store'
+import { getProfile, listGoals, listTasks } from './store'
 
 type Row = Record<string, unknown>
 
@@ -322,6 +324,57 @@ export async function runScheduledTick(env: Env): Promise<{ scanned: number; pus
           body: `${goal.title} is due ${daysLeft === 0 ? 'today' : `in ${daysLeft} day${daysLeft === 1 ? '' : 's'}`} (${goal.progress}% done).`,
           url: `/goals/${goal.id}`,
           tag: `manzil-deadline-${goal.id}`,
+        })
+        if (result.sent > 0) {
+          await logPush(db, owner, kind, today)
+          pushed += 1
+        }
+      }
+
+      // One hour before a task or goal reaches its due moment: ask whether to
+      // move the date forward. Opens the app on the same question.
+      const nowMs = Date.now()
+      const openTasks = await listTasks(db, owner, { openOnly: true, limit: 500 })
+      for (const task of openTasks) {
+        if (!task.dueDate || !isDueSoon(task.dueDate, task.startTime, nowMs)) continue
+        const kind = `hourtask-${task.id}`
+        if (await pushLogged(db, owner, kind, today)) continue
+        const mins = minutesUntilDue(task.dueDate, task.startTime, nowMs)
+        const result = await sendPushToOwner(env, db, owner, {
+          title: `Manzil — task due in ${mins} min`,
+          body: `"${task.title}" is due soon. Do you want to move its date forward? Open Manzil to choose.`,
+          url: `/?extend=task:${task.id}`,
+          extendUrl: `/?extend=task:${task.id}`,
+          keepUrl: `/?keep=task:${task.id}`,
+          tag: `manzil-due-task-${task.id}`,
+          actions: [
+            { action: 'extend', title: 'Move 1 day' },
+            { action: 'keep', title: 'Keep date' },
+          ],
+        })
+        if (result.sent > 0) {
+          await logPush(db, owner, kind, today)
+          pushed += 1
+        }
+      }
+      for (const goal of goals) {
+        if (goal.status !== 'active') continue
+        const dueDate = goalDueDate(goal)
+        if (!isDueSoon(dueDate, null, nowMs)) continue
+        const kind = `hourtask-goal-${goal.id}`
+        if (await pushLogged(db, owner, kind, today)) continue
+        const mins = minutesUntilDue(dueDate, null, nowMs)
+        const result = await sendPushToOwner(env, db, owner, {
+          title: `Manzil — goal due in ${mins} min`,
+          body: `"${goal.title}" reaches its due date soon. Do you want to move its date forward? Open Manzil to choose.`,
+          url: `/?extend=goal:${goal.id}`,
+          extendUrl: `/?extend=goal:${goal.id}`,
+          keepUrl: `/?keep=goal:${goal.id}`,
+          tag: `manzil-due-goal-${goal.id}`,
+          actions: [
+            { action: 'extend', title: 'Move 1 day' },
+            { action: 'keep', title: 'Keep date' },
+          ],
         })
         if (result.sent > 0) {
           await logPush(db, owner, kind, today)

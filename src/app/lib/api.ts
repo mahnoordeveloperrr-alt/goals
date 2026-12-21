@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 
+import type { DueSoonItem } from '../../shared/dueTime'
 import type {
   AchievementBoard,
   AdvancedBoard,
@@ -79,7 +80,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['due-soon'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -115,6 +116,12 @@ export const usePlan = (period: Period, anchor: string) =>
   useQuery({ queryKey: ['plan', period, anchor], queryFn: () => api<Plan>(`/plan?period=${period}&anchor=${anchor}`) })
 
 export const useTimeline = () => useQuery({ queryKey: ['timeline'], queryFn: () => api<{ goals: Goal[]; milestones: Milestone[]; tasks: Task[] }>('/timeline') })
+export const useDueSoon = () =>
+  useQuery({
+    queryKey: ['due-soon'],
+    queryFn: () => api<{ now: number; windowMinutes: number; items: DueSoonItem[] }>('/deadlines/due-soon'),
+    refetchInterval: 60_000,
+  })
 
 export const useHabits = () => useQuery({ queryKey: ['habits'], queryFn: () => api<{ items: Habit[] }>('/habits') })
 export const useMemory = () => useQuery({ queryKey: ['memory'], queryFn: () => api<{ profile: Profile; facts: Memory[] }>('/memory') })
