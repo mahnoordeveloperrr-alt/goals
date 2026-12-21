@@ -2,8 +2,9 @@ import { ArrowLeft, Check, ChevronDown, Pencil, Plus, Sparkles, Trash2 } from 'l
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { shortDate, todayKey } from '../../shared/dates'
+import { dueLabel, shortDate, todayKey } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
+import { goalDueNote, isGoalDue } from '../../shared/goalDue'
 import type { Goal, GoalStep, Milestone, Task } from '../../shared/types'
 import { PageBody } from '../components/Shell'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, Textarea, useToast } from '../components/ui'
@@ -61,6 +62,8 @@ export function GoalDetail() {
   }
 
   const { goal, milestones, tasks } = data
+  const today = todayKey()
+  const dueNote = goalDueNote(goal, today)
   const open = tasks.filter((task) => task.status !== 'done')
   const done = tasks.filter((task) => task.status === 'done')
 
@@ -125,6 +128,7 @@ export function GoalDetail() {
               </span>
             )}
             <Badge tone={goal.status === 'active' ? 'success' : goal.status === 'archived' ? 'neutral' : goal.status === 'achieved' ? 'neutral' : 'warning'}>{titleCase(goal.status)}</Badge>
+            {isGoalDue(goal, today) && <Badge tone="danger">Due · {dueNote}</Badge>}
             <div className="ml-auto flex flex-wrap items-center gap-2">
               <Button
                 size="sm"
@@ -184,7 +188,7 @@ export function GoalDetail() {
 
           <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-4">
             <Meta label="Progress" value={`${goal.progress}%`} />
-            <Meta label="Target" value={goal.targetDate ? shortDate(goal.targetDate) : `This ${goal.horizon}`} />
+            <Meta label="Target" value={goal.targetDate ? dueLabel(goal.targetDate, today) : `This ${goal.horizon}`} />
             <Meta label="Work" value={`${done.length}/${tasks.length} tasks · ${milestones.filter((m) => m.status === 'done').length}/${milestones.length} milestones`} />
             <Meta label="Measure" value={goal.successMetric || 'Not set'} />
           </div>

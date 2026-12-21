@@ -19,6 +19,7 @@ import type {
   Thread,
 } from '../shared/types'
 import { addDays, dayKey, startOfWeek, todayKey } from '../shared/dates'
+import { goalDueNote, isGoalDue } from '../shared/goalDue'
 import { PHASE_META, inferPhase, phaseOrEmpty } from '../shared/phase'
 import { now } from './db'
 
@@ -440,17 +441,22 @@ export async function buildContext(db: D1Database, owner: string): Promise<strin
   const talent = await talentContext(db, owner)
   if (talent) lines.push(talent)
   if (goals.length) {
+    // Due goals come first so the Interpreter sees them inside the bounded list.
+    const orderedGoals = [...goals].sort((a, b) => Number(isGoalDue(b, today)) - Number(isGoalDue(a, today)))
+    const dueGoals = orderedGoals.filter((goal) => isGoalDue(goal, today))
     const detail = await Promise.all(
-      goals.slice(0, 8).map(async (goal) => {
+      orderedGoals.slice(0, 10).map(async (goal) => {
         const milestones = await db
           .prepare(`SELECT title, due_date FROM milestones WHERE owner_sub = ? AND goal_id = ? AND status != 'done' ORDER BY position LIMIT 2`)
           .bind(owner, goal.id)
           .all()
         const next = (milestones.results as Row[]).map((r) => `${str(r.title)} (${str(r.due_date, 'no date')})`).join('; ')
-        return `- [${goal.phase}] ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.track}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
+        const dueNote = goalDueNote(goal, today)
+        return `- [${goal.phase}] ${goal.title} [${goal.horizon}, ${goal.priority}, ${goal.track}, ${goal.progress}% ] target ${goal.targetDate ?? 'unset'}${dueNote ? `, DUE: ${dueNote}` : ''}${goal.successMetric ? `, measure: ${goal.successMetric}` : ''}${next ? `; next: ${next}` : ''}`
       }),
     )
     lines.push(`Goal tracks (money = stopped only by money, free = time only, timed = fixed clock hours): ${(['money', 'free', 'timed'] as const).map((track) => `${track} ${goals.filter((goal) => goal.track === track).length}`).join(', ')}`)
+    lines.push(`Goals due now (past their target/horizon date or 10%+ behind expected progress, kept due until achieved): ${dueGoals.length}${dueGoals.length ? ` — ${dueGoals.slice(0, 10).map((goal) => `${goal.title} (${goalDueNote(goal, today)})`).join('; ')}` : ''}`)
     lines.push(`Open goals:\n${detail.join('\n')}`)
   }
   if (tasks.length) {
@@ -519,13 +525,18 @@ export async function buildPlanningContext(db: D1Database, owner: string): Promi
         .join('\n')}`,
     )
   }
-  for (const goal of goals.slice(0, 10)) {
+  const orderedGoals = [...goals].sort((a, b) => Number(isGoalDue(b, today)) - Number(isGoalDue(a, today)))
+  if (orderedGoals.some((goal) => isGoalDue(goal, today))) {
+    lines.push('Goals marked DUE are overdue or 10%+ behind expected progress. Plan them first, starting today or tomorrow, at priority critical. They stay due until achieved.')
+  }
+  for (const goal of orderedGoals.slice(0, 12)) {
     const tasks = await listTasks(db, owner, { goalId: goal.id, limit: 20 })
     const open = tasks.filter((t) => t.status !== 'done')
     const done = tasks.filter((t) => t.status === 'done')
+    const dueNote = goalDueNote(goal, today)
     lines.push(
       [
-        `Goal: ${goal.title} (phase ${goal.phase}, ${goal.status}, ${goal.horizon}, ${goal.priority}, track ${goal.track}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)`,
+        `Goal: ${goal.title} (phase ${goal.phase}, ${goal.status}, ${goal.horizon}, ${goal.priority}, track ${goal.track}, target ${goal.targetDate ?? 'unset'}, ${goal.progress}% complete)${dueNote ? ` | DUE: ${dueNote}` : ''}`,
         goal.description ? `About: ${goal.description.replace(/\s+/g, ' ').trim().slice(0, 220)}` : '',
         goal.successMetric ? `Measure: ${goal.successMetric}` : '',
         done.length ? `Done recently: ${done.slice(0, 4).map((t) => t.title).join('; ')}` : '',

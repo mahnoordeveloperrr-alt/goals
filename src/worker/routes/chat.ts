@@ -8,6 +8,7 @@ import { streamSSE, type SSEStreamingApi } from 'hono/streaming'
 import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS } from '../../shared/config'
 import { isChatMode, type ChatMode } from '../../shared/decision'
 import { addDays, daysUntil, todayKey } from '../../shared/dates'
+import { goalDueNote, isGoalDue } from '../../shared/goalDue'
 import { inferPhase } from '../../shared/phase'
 import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
@@ -442,7 +443,13 @@ const MAX_MODEL_TEXT_CHARS = 8_000
 
 /** The goals a review covers: open ones, most urgent first, at most five — or all of them when asked. */
 function focusGoals(goals: Goal[], all = false): Goal[] {
-  const sorted = [...goals].sort((a, b) => (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9))
+  const today = todayKey()
+  // Due goals come before every priority group; they are the work that slipped.
+  const sorted = [...goals].sort(
+    (a, b) =>
+      Number(isGoalDue(b, today)) - Number(isGoalDue(a, today)) ||
+      (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9),
+  )
   return sorted.slice(0, all ? MAX_ALL_GOALS : MAX_REVIEW_GOALS)
 }
 
@@ -475,7 +482,8 @@ function adjustBlock(goal: Goal): string {
 function reviewBlock(goals: Goal[], bulkTasks = false): string {
   const rows = goals.map((goal, index) => {
     const open = goal.counts.tasks - goal.counts.tasksDone
-    return `${index + 1}. ${goal.title} [${goal.priority}, ${goal.progress}% done, ${open} open task${open === 1 ? '' : 's'}, target ${goal.targetDate ?? 'unset'}]`
+    const dueNote = goalDueNote(goal)
+    return `${index + 1}. ${goal.title} [${dueNote ? `DUE: ${dueNote}, ` : ''}${goal.priority}, ${goal.progress}% done, ${open} open task${open === 1 ? '' : 's'}, target ${goal.targetDate ?? 'unset'}]`
   })
   return [
     'THE PERSON IS ASKING ABOUT THE GOALS RECORDED IN THIS WORKSPACE, NOT REMEMBERED AMBITIONS.',
@@ -506,7 +514,7 @@ function reviewBrief(goals: Goal[], memories: Memory[] = []): Brief {
     success_metrics: ['At least one dated task exists for each listed goal'],
     research: [],
     deadline: null,
-    priority: goals[0]?.priority ?? 'high',
+    priority: goals[0] && isGoalDue(goals[0]) ? 'critical' : goals[0]?.priority ?? 'high',
     horizon: 'quarter',
     track: 'free',
   }

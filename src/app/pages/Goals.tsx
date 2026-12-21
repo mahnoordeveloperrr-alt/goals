@@ -2,8 +2,9 @@ import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Search, Targe
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 
-import { shortDate } from '../../shared/dates'
+import { dueLabel, todayKey } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
+import { goalDueNote, goalDueState, isGoalDue } from '../../shared/goalDue'
 import type { Goal, PhaseKey, Priority } from '../../shared/types'
 import { DonutChart } from '../components/Charts'
 import { PageBody, PageHeader } from '../components/Shell'
@@ -23,6 +24,8 @@ const PRIORITY_GROUP: Record<Priority, { label: string; band: string; dot: strin
   medium: { label: 'Medium', band: 'bg-[#1e2530] text-[#bdd1e7]', dot: 'bg-[#7fa6cc]' },
   low: { label: 'Low', band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' },
 }
+// Goals that passed their due date or fell behind sit above every priority group.
+const DUE_GROUP = { label: 'Due', band: 'bg-[#5a1218] text-[#ffd7d2]', dot: 'bg-[#ff8a70]' }
 
 export function Goals() {
   const { data, isLoading, isError, refetch } = useGoals()
@@ -44,6 +47,7 @@ export function Goals() {
     setInitialPhase(phaseOrEmpty(params.get('phase')))
     setCreating(true)
   }, [params])
+  const today = todayKey()
   const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
   const items = data?.items ?? []
   const openGoals = items.filter((goal) => goal.status === 'active' || goal.status === 'paused')
@@ -67,6 +71,9 @@ export function Goals() {
   )
   // A search looks at every goal, not only the ones in the chosen status tab.
   const filtered = searching ? items.filter((goal) => goalMatches(goal, needle)) : inFilter
+  // Due first: active goals past their due date or 10%+ behind schedule.
+  const dueGoals = filtered.filter((goal) => isGoalDue(goal, today))
+  const otherGoals = filtered.filter((goal) => !isGoalDue(goal, today))
 
   // One line, one key: the goal is saved with sane defaults, and the field
   // keeps the focus so the next goal can be typed straight away.
@@ -236,8 +243,27 @@ export function Goals() {
           />
         ) : (
           <div className="space-y-5">
-            {Array.from(new Set([...PRIORITY_ORDER, ...filtered.map((goal) => goal.priority)])).map((priority) => {
-              const group = filtered.filter((goal) => goal.priority === priority)
+            {dueGoals.length > 0 && (
+              <section>
+                <h2 className={cx('flex items-center gap-2 rounded-tile px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]', DUE_GROUP.band)}>
+                  <span className={cx('size-1.5 rounded-full', DUE_GROUP.dot)} />
+                  {DUE_GROUP.label}
+                  <span className="ml-auto rounded-full bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium tabular-nums tracking-normal">
+                    {dueGoals.length}
+                  </span>
+                </h2>
+                <p className="mt-1.5 px-1 text-[11.5px] text-faint">
+                  Past their target date or more than 10% behind schedule. They stay in Due until you finish, pause or archive them.
+                </p>
+                <div className="mt-2.5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {dueGoals.map((goal) => (
+                    <GoalCard key={goal.id} goal={goal} />
+                  ))}
+                </div>
+              </section>
+            )}
+            {Array.from(new Set([...PRIORITY_ORDER, ...otherGoals.map((goal) => goal.priority)])).map((priority) => {
+              const group = otherGoals.filter((goal) => goal.priority === priority)
               if (!group.length) return null
               const tone = PRIORITY_GROUP[priority] ?? { label: titleCase(priority), band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' }
               return (
@@ -319,6 +345,10 @@ function goalMatches(goal: Goal, needle: string): boolean {
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
+  const today = todayKey()
+  const due = goalDueState(goal, today)
+  const dueNote = goalDueNote(goal, today)
+  const dueText = due.overdueDays > 0 ? dueLabel(due.dueDate, today) : `Behind ${due.behindBy}%`
   const nextStep = goal.steps.find((step) => !step.done)
   // "Plan" is any work written for the goal: roadmap steps, milestones or
   // tasks. Every approved plan writes at least one of them.
@@ -349,6 +379,15 @@ function GoalCard({ goal }: { goal: Goal }) {
             {tag.label}
           </span>
         )}
+        {due.due && (
+          <span
+            title={dueNote ?? 'This goal is due now'}
+            className="inline-flex items-center gap-1 rounded-full bg-[#3b1013] px-1.5 py-0.5 text-[10px] font-semibold text-[#ffc4b8]"
+          >
+            <AlarmClock className="size-2.5" />
+            {dueText}
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-1.5 text-[10.5px] capitalize text-faint">
           <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
           {goal.priority}
@@ -377,7 +416,7 @@ function GoalCard({ goal }: { goal: Goal }) {
             {goal.progress}% · {goal.counts.tasksDone}/{goal.counts.tasks} tasks
           </span>
           <span className="flex items-center gap-1">
-            {goal.targetDate ? shortDate(goal.targetDate) : titleCase(goal.horizon)}
+            {goal.targetDate ? dueLabel(goal.targetDate, today) : titleCase(goal.horizon)}
             <ArrowUpRight className="size-3 opacity-0 transition-opacity group-hover:opacity-100" />
           </span>
         </div>
