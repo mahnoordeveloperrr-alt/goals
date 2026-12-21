@@ -1,11 +1,11 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Diamond, Plus, Target } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { MONTHS, WEEKDAYS, addDays, dueLabel, parseDay, shortDate, startOfWeek, todayKey } from '../../shared/dates'
 import type { Milestone, Task } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, Card, EmptyState, Input, LoadError, useToast } from '../components/ui'
+import { Button, Card, EmptyState, Input, LoadError, Segmented, useToast } from '../components/ui'
 import { useCreateTask, useTimeline, useUpdateTask } from '../lib/api'
 import { PRIORITY_DOT } from '../lib/format'
 import { cx } from '../lib/cx'
@@ -15,6 +15,8 @@ type DayItem =
   | { kind: 'goal'; id: string; title: string; detail: string }
   | { kind: 'milestone'; id: string; title: string; detail: string }
   | { kind: 'task'; id: string; title: string; detail: string; done: boolean; priority: string }
+
+type View = 'month' | 'agenda'
 
 const monthStartOf = (day: string): string => `${day.slice(0, 7)}-01`
 const monthEndOf = (day: string): string => {
@@ -26,6 +28,7 @@ const monthKeyOf = (day: string): string => day.slice(0, 7)
 const monthLabel = (day: string): string => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`
 const gridStartOf = (day: string): string => startOfWeek(monthStartOf(day))
 const gridEndOf = (day: string): string => addDays(startOfWeek(monthEndOf(day)), 6)
+const weekdayShort = (day: string): string => WEEKDAYS[(parseDay(day).getUTCDay() + 6) % 7]!
 
 function shiftMonth(day: string, direction: 1 | -1): string {
   const date = parseDay(monthStartOf(day))
@@ -43,6 +46,11 @@ function daysBetweenKeys(start: string, end: string): string[] {
   return out
 }
 
+/** Phone screens open on the agenda: every day's work is written out in full. */
+function initialView(): View {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches ? 'agenda' : 'month'
+}
+
 export function CalendarPage() {
   const { data, isLoading, isError, refetch } = useTimeline()
   const updateTask = useUpdateTask()
@@ -51,8 +59,10 @@ export function CalendarPage() {
   const today = todayKey()
   const [anchor, setAnchor] = useState(today)
   const [selected, setSelected] = useState(today)
+  const [view, setView] = useState<View>(initialView)
   const [adding, setAdding] = useState(false)
   const [title, setTitle] = useState('')
+  const detailRef = useRef<HTMLDivElement>(null)
 
   const goals = data?.goals ?? []
   const milestones = data?.milestones ?? []
@@ -92,8 +102,9 @@ export function CalendarPage() {
     return map
   }, [goals, milestones, tasks])
 
-  const days = useMemo(() => daysBetweenKeys(gridStartOf(anchor), gridEndOf(anchor)), [anchor])
-  const monthDays = days.filter((day) => monthKeyOf(day) === monthKeyOf(anchor))
+  const gridDays = useMemo(() => daysBetweenKeys(gridStartOf(anchor), gridEndOf(anchor)), [anchor])
+  const monthDays = useMemo(() => daysBetweenKeys(monthStartOf(anchor), monthEndOf(anchor)), [anchor])
+  const daysWithItems = monthDays.filter((day) => (itemsByDay.get(day)?.length ?? 0) > 0)
   const monthTasks = monthDays.reduce((count, day) => count + (itemsByDay.get(day)?.filter((item) => item.kind === 'task').length ?? 0), 0)
   const monthMilestones = monthDays.reduce((count, day) => count + (itemsByDay.get(day)?.filter((item) => item.kind === 'milestone').length ?? 0), 0)
   const monthTargets = monthDays.reduce((count, day) => count + (itemsByDay.get(day)?.filter((item) => item.kind === 'goal').length ?? 0), 0)
@@ -110,15 +121,42 @@ export function CalendarPage() {
     setAdding(false)
   }
 
-  const selectedItems = selected ? itemsByDay.get(selected) ?? [] : []
-  const selectedGoals = selectedItems.filter((item): item is Extract<DayItem, { kind: 'goal' }> => item.kind === 'goal')
-  const selectedMilestones = selectedItems.filter((item): item is Extract<DayItem, { kind: 'milestone' }> => item.kind === 'milestone')
-  const selectedTasks = selectedItems
+  const selectDay = (day: string) => {
+    setSelected(day)
+    setAdding(false)
+    if (monthKeyOf(day) !== monthKeyOf(anchor)) setAnchor(monthStartOf(day))
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
+      window.requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+    }
+  }
+
+  /** From the agenda: open the month view on that day with the add-task form ready. */
+  const addTaskOn = (day: string) => {
+    setView('month')
+    setSelected(day)
+    if (monthKeyOf(day) !== monthKeyOf(anchor)) setAnchor(monthStartOf(day))
+    setAdding(true)
+    window.setTimeout(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }
+
+  const selectedGoals = (itemsByDay.get(selected) ?? []).filter((item): item is Extract<DayItem, { kind: 'goal' }> => item.kind === 'goal')
+  const selectedMilestones = (itemsByDay.get(selected) ?? []).filter((item): item is Extract<DayItem, { kind: 'milestone' }> => item.kind === 'milestone')
+  const selectedTasks = (itemsByDay.get(selected) ?? [])
     .filter((item): item is Extract<DayItem, { kind: 'task' }> => item.kind === 'task')
     .map((item) => tasks.find((task) => task.id === item.id))
     .filter((task): task is Task => Boolean(task))
   const openTasks = selectedTasks.filter((task) => task.status !== 'done')
   const doneTasks = selectedTasks.filter((task) => task.status === 'done')
+  const selectedTotal = selectedGoals.length + selectedMilestones.length + selectedTasks.length
+
+  const toggleTask = (task: Task) =>
+    updateTask.mutate(
+      { id: task.id, patch: { status: task.status === 'done' ? 'todo' : 'done' } },
+      {
+        onSuccess: () => toast(task.status === 'done' ? 'Reopened' : 'Done'),
+        onError: () => toast('Could not update', 'danger'),
+      },
+    )
 
   const submitTask = () => {
     const value = title.trim()
@@ -140,19 +178,29 @@ export function CalendarPage() {
     <>
       <PageHeader
         title="Calendar"
-        description="Your month at a glance: tasks, milestones and goal target dates. Pick a day to see its work."
+        description="Your month at a glance: tasks, milestones and goal target dates. Pick a day to read all its work."
         actions={
-          <div className="flex w-full items-center gap-1 sm:w-auto">
-            <Button variant="secondary" size="icon-sm" aria-label="Previous month" onClick={() => moveMonth(-1)}>
-              <ChevronLeft />
-            </Button>
-            <Button variant="secondary" size="sm" onClick={goToday}>
-              Today
-            </Button>
-            <Button variant="secondary" size="icon-sm" aria-label="Next month" onClick={() => moveMonth(1)}>
-              <ChevronRight />
-            </Button>
-          </div>
+          <>
+            <Segmented
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'month', label: 'Month' },
+                { value: 'agenda', label: 'Agenda' },
+              ]}
+            />
+            <div className="flex w-full items-center gap-1 sm:w-auto">
+              <Button variant="secondary" size="icon-sm" aria-label="Previous month" onClick={() => moveMonth(-1)}>
+                <ChevronLeft />
+              </Button>
+              <Button variant="secondary" size="sm" onClick={goToday}>
+                Today
+              </Button>
+              <Button variant="secondary" size="icon-sm" aria-label="Next month" onClick={() => moveMonth(1)}>
+                <ChevronRight />
+              </Button>
+            </div>
+          </>
         }
       />
       <PageBody>
@@ -167,6 +215,80 @@ export function CalendarPage() {
           <div className="h-[420px] animate-pulse rounded-card bg-surface-2/60" />
         ) : isError && !data ? (
           <LoadError onRetry={() => void refetch()} />
+        ) : view === 'agenda' ? (
+          <div className="space-y-3">
+            {daysWithItems.length === 0 ? (
+              <EmptyState icon={<CalendarDays />} title="No dated work this month" description="Move to another month, or add a task to a day from the Month view." />
+            ) : (
+              daysWithItems.map((day) => {
+                const items = itemsByDay.get(day) ?? []
+                const dayTasks = items
+                  .filter((item): item is Extract<DayItem, { kind: 'task' }> => item.kind === 'task')
+                  .map((item) => tasks.find((task) => task.id === item.id))
+                  .filter((task): task is Task => Boolean(task))
+                const dayGoals = items.filter((item): item is Extract<DayItem, { kind: 'goal' }> => item.kind === 'goal')
+                const dayMilestones = items.filter((item): item is Extract<DayItem, { kind: 'milestone' }> => item.kind === 'milestone')
+                const open = dayTasks.filter((task) => task.status !== 'done')
+                const done = dayTasks.filter((task) => task.status === 'done')
+                const isToday = day === today
+                return (
+                  <Card key={day} className={cx('p-4', isToday && 'ring-1 ring-accent/40')}>
+                    <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line pb-2.5">
+                      <div className="flex items-baseline gap-2">
+                        <h3 className={cx('text-[14px] font-semibold', isToday && 'text-accent')}>{dueLabel(day, today)}</h3>
+                        <span className="text-[12px] tabular-nums text-faint">
+                          {weekdayShort(day)} · {shortDate(day, today)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11.5px] tabular-nums text-faint">
+                          {open.length} open{done.length ? ` · ${done.length} done` : ''}
+                          {dayMilestones.length ? ` · ${dayMilestones.length} milestone${dayMilestones.length === 1 ? '' : 's'}` : ''}
+                        </span>
+                        <Button size="sm" variant="ghost" onClick={() => addTaskOn(day)}>
+                          Add task
+                        </Button>
+                      </div>
+                    </header>
+
+                    <div className="mt-3 space-y-1.5">
+                      {dayGoals.map((item) => (
+                        <Link
+                          key={item.id}
+                          to={`/goals/${item.id}`}
+                          className="flex flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-3 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
+                        >
+                          <Target className="size-3.5 shrink-0" />
+                          <span className="min-w-0 flex-1">{item.title}</span>
+                          <span className="shrink-0 text-[11px] font-normal">{item.detail}</span>
+                        </Link>
+                      ))}
+                      {dayMilestones.map((item) => (
+                        <p key={item.id} className="flex flex-wrap items-baseline gap-2 rounded-tile bg-accent-soft px-3 py-2 text-[12.5px] text-accent">
+                          <Diamond className="size-3 shrink-0 translate-y-0.5" />
+                          <span className="min-w-0 flex-1 font-medium">{item.title}</span>
+                          <span className="text-[11px] text-accent/80">{item.detail}</span>
+                        </p>
+                      ))}
+                      {open.map((task) => (
+                        <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                      ))}
+                      {done.length > 0 && (
+                        <details className="pt-1">
+                          <summary className="cursor-pointer text-[11.5px] text-faint hover:text-fg">Show {done.length} completed</summary>
+                          <div className="mt-1.5 space-y-1.5">
+                            {done.map((task) => (
+                              <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  </Card>
+                )
+              })
+            )}
+          </div>
         ) : (
           <div className="grid gap-4 lg:grid-cols-[1.6fr_1fr] lg:items-start">
             <Card className="overflow-hidden p-0">
@@ -179,7 +301,7 @@ export function CalendarPage() {
                 ))}
               </div>
               <div className="grid grid-cols-7">
-                {days.map((day) => {
+                {gridDays.map((day) => {
                   const items = itemsByDay.get(day) ?? []
                   const inMonth = monthKeyOf(day) === monthKeyOf(anchor)
                   const isToday = day === today
@@ -189,15 +311,11 @@ export function CalendarPage() {
                     <button
                       key={day}
                       type="button"
-                      onClick={() => {
-                        setSelected(day)
-                        setAdding(false)
-                        if (!inMonth) setAnchor(monthStartOf(day))
-                      }}
-                      aria-label={`${shortDate(day)}${items.length ? `, ${items.length} item${items.length === 1 ? '' : 's'}` : ''}`}
+                      onClick={() => selectDay(day)}
+                      aria-label={`${shortDate(day, today)}${items.length ? `, ${items.length} item${items.length === 1 ? '' : 's'}` : ''}`}
                       aria-pressed={isSelected}
                       className={cx(
-                        'relative flex min-h-[68px] flex-col gap-1 border-b border-r border-line/60 p-1.5 text-left transition-colors sm:min-h-[104px] sm:p-2',
+                        'relative flex min-h-[76px] flex-col gap-1 border-b border-r border-line/60 p-1.5 text-left align-top transition-colors sm:min-h-[118px] sm:p-2',
                         !inMonth && 'bg-surface-2/30',
                         isSelected ? 'bg-accent-soft/50' : 'hover:bg-surface-2/60',
                         isToday && 'ring-1 ring-inset ring-accent',
@@ -213,11 +331,11 @@ export function CalendarPage() {
                           {Number(day.slice(8, 10))}
                         </span>
                         {items.length > 0 && (
-                          <span className={cx('text-[9.5px] tabular-nums', openCount > 0 ? 'text-faint' : 'text-success')}>{items.length}</span>
+                          <span className={cx('text-[9.5px] tabular-nums sm:text-[10.5px]', openCount > 0 ? 'text-faint' : 'text-success')}>{items.length}</span>
                         )}
                       </span>
 
-                      {/* Phone: dots keep the grid readable. */}
+                      {/* Phone: dots keep the grid readable; the day list opens on tap. */}
                       {items.length > 0 && (
                         <span className="flex flex-wrap items-center gap-0.5 sm:hidden">
                           {items.slice(0, 4).map((item) => (
@@ -239,14 +357,14 @@ export function CalendarPage() {
                         </span>
                       )}
 
-                      {/* Wider screens: short titles. */}
+                      {/* Wider screens: task titles in full, up to two lines each. */}
                       {items.length > 0 && (
-                        <span className="hidden min-w-0 flex-col gap-0.5 sm:flex">
-                          {items.slice(0, 2).map((item) => (
+                        <span className="hidden min-w-0 flex-col gap-1 sm:flex">
+                          {items.slice(0, 3).map((item) => (
                             <span
                               key={`${item.kind}-${item.id}`}
                               className={cx(
-                                'flex items-center gap-1 truncate rounded-[5px] px-1 py-0.5 text-[9.5px] font-medium leading-tight',
+                                'flex items-start gap-1 rounded-[6px] px-1.5 py-1 text-[10.5px] font-medium leading-snug',
                                 item.kind === 'goal'
                                   ? 'bg-warning-soft text-warning'
                                   : item.kind === 'milestone'
@@ -256,13 +374,15 @@ export function CalendarPage() {
                                       : 'bg-surface-2 text-fg',
                               )}
                             >
-                              {item.kind === 'goal' && <Target className="size-2.5 shrink-0" />}
-                              {item.kind === 'milestone' && <Diamond className="size-2.5 shrink-0" />}
-                              {item.kind === 'task' && <span className={cx('size-1.5 shrink-0 rounded-full', PRIORITY_DOT[item.priority] ?? 'bg-faint')} />}
-                              <span className="truncate">{item.title}</span>
+                              {item.kind === 'goal' && <Target className="mt-0.5 size-3 shrink-0" />}
+                              {item.kind === 'milestone' && <Diamond className="mt-0.5 size-3 shrink-0" />}
+                              {item.kind === 'task' && <span className={cx('mt-1 size-1.5 shrink-0 rounded-full', PRIORITY_DOT[item.priority] ?? 'bg-faint')} />}
+                              <span className="min-w-0 flex-1 line-clamp-2 break-words">{item.title}</span>
                             </span>
                           ))}
-                          {items.length > 2 && <span className="px-1 text-[9.5px] text-faint">+{items.length - 2} more</span>}
+                          {items.length > 3 && (
+                            <span className="px-1 text-[10px] font-medium text-faint">+{items.length - 3} more · click day to read all</span>
+                          )}
                         </span>
                       )}
                     </button>
@@ -285,138 +405,126 @@ export function CalendarPage() {
               </div>
             </Card>
 
-            <Card className="p-4">
-              <header className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="text-[13.5px] font-semibold">{selected === today ? 'Today' : dueLabel(selected, today)}</h2>
-                  <p className="mt-0.5 text-[11.5px] tabular-nums text-faint">
-                    {selected} · {selectedItems.length} item{selectedItems.length === 1 ? '' : 's'}
-                  </p>
-                </div>
-                <Button size="sm" variant="secondary" onClick={() => setAdding((value) => !value)} disabled={!selected}>
-                  <Plus className="size-3.5" /> Add task
-                </Button>
-              </header>
-
-              {adding && (
-                <form
-                  className="mt-3 flex gap-1.5"
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    submitTask()
-                  }}
-                >
-                  <Input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    autoFocus
-                    maxLength={140}
-                    placeholder={`Task for ${shortDate(selected)}`}
-                    className="h-8 text-[12.5px]"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') setAdding(false)
-                    }}
-                  />
-                  <Button type="submit" size="icon-sm" aria-label="Save task" loading={createTask.isPending} disabled={!title.trim()}>
-                    <Plus />
+            <div ref={detailRef} className="scroll-mt-4 lg:sticky lg:top-4">
+              <Card className="p-4">
+                <header className="flex flex-wrap items-baseline justify-between gap-2">
+                  <div>
+                    <h2 className="text-[14px] font-semibold">
+                      {selected === today ? 'Today' : dueLabel(selected, today)}
+                      <span className="ml-2 text-[12px] font-normal tabular-nums text-faint">
+                        {weekdayShort(selected)} · {selected}
+                      </span>
+                    </h2>
+                    <p className="mt-0.5 text-[11.5px] tabular-nums text-faint">
+                      {selectedTotal} item{selectedTotal === 1 ? '' : 's'}
+                      {selectedTasks.length > 0 ? ` · ${openTasks.length} open · ${doneTasks.length} done` : ''}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="secondary" onClick={() => setAdding((value) => !value)} disabled={!selected}>
+                    <Plus className="size-3.5" /> Add task
                   </Button>
-                </form>
-              )}
+                </header>
 
-              {selectedItems.length === 0 ? (
-                <EmptyState icon={<CalendarDays />} title="Nothing on this day" description="Pick another day, or add a task for this date." />
-              ) : (
-                <div className="mt-3 space-y-4">
-                  {selectedGoals.length > 0 && (
-                    <section>
-                      <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">Goal target date</h3>
-                      <ul className="mt-1.5 space-y-1.5">
-                        {selectedGoals.map((item) => (
-                          <li key={item.id}>
-                            <Link
-                              to={`/goals/${item.id}`}
-                              className="flex items-center gap-2 rounded-tile bg-warning-soft/60 px-2.5 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
-                            >
-                              <Target className="size-3.5 shrink-0" />
-                              <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                              <span className="shrink-0 text-[10.5px] font-normal">{item.detail}</span>
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
+                {adding && (
+                  <form
+                    className="mt-3 flex gap-1.5"
+                    onSubmit={(e) => {
+                      e.preventDefault()
+                      submitTask()
+                    }}
+                  >
+                    <Input
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      autoFocus
+                      maxLength={140}
+                      placeholder={`Task for ${shortDate(selected)}`}
+                      className="h-8 text-[12.5px]"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') setAdding(false)
+                      }}
+                    />
+                    <Button type="submit" size="icon-sm" aria-label="Save task" loading={createTask.isPending} disabled={!title.trim()}>
+                      <Plus />
+                    </Button>
+                  </form>
+                )}
 
-                  {selectedMilestones.length > 0 && (
-                    <section>
-                      <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">Milestones</h3>
-                      <ul className="mt-1.5 space-y-1.5">
-                        {selectedMilestones.map((item) => {
-                          const milestone = milestones.find((entry) => entry.id === item.id) as Milestone | undefined
-                          return (
-                            <li key={item.id} className="rounded-tile bg-accent-soft px-2.5 py-2 text-accent">
-                              <p className="flex items-center gap-1.5 text-[12.5px] font-medium leading-snug">
-                                <Diamond className="size-3 shrink-0" />
+                {selectedTotal === 0 ? (
+                  <EmptyState icon={<CalendarDays />} title="Nothing on this day" description="Pick another day, or add a task for this date." />
+                ) : (
+                  <div className="mt-3 space-y-4">
+                    {selectedGoals.length > 0 && (
+                      <section>
+                        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">Goal target date</h3>
+                        <ul className="mt-1.5 space-y-1.5">
+                          {selectedGoals.map((item) => (
+                            <li key={item.id}>
+                              <Link
+                                to={`/goals/${item.id}`}
+                                className="flex flex-wrap items-center gap-2 rounded-tile bg-warning-soft/60 px-2.5 py-2 text-[12.5px] font-medium text-warning transition-colors hover:bg-warning-soft"
+                              >
+                                <Target className="size-3.5 shrink-0" />
                                 <span className="min-w-0 flex-1">{item.title}</span>
-                              </p>
-                              <p className="mt-0.5 text-[10.5px] text-accent/80">{item.detail}</p>
-                              {milestone?.goalId && (
-                                <Link to={`/goals/${milestone.goalId}`} className="mt-1 inline-block text-[10.5px] underline underline-offset-2">
-                                  Open goal
-                                </Link>
-                              )}
+                                <span className="shrink-0 text-[10.5px] font-normal">{item.detail}</span>
+                              </Link>
                             </li>
-                          )
-                        })}
-                      </ul>
-                    </section>
-                  )}
+                          ))}
+                        </ul>
+                      </section>
+                    )}
 
-                  {selectedTasks.length > 0 && (
-                    <section>
-                      <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">
-                        Tasks · {openTasks.length} open · {doneTasks.length} done
-                      </h3>
-                      <div className="mt-1.5 space-y-1.5">
-                        {openTasks.map((task) => (
-                          <TaskRow
-                            key={task.id}
-                            task={task}
-                            hideDate
-                            onToggle={() =>
-                              updateTask.mutate(
-                                { id: task.id, patch: { status: 'done' } },
-                                { onSuccess: () => toast('Done'), onError: () => toast('Could not update', 'danger') },
-                              )
-                            }
-                          />
-                        ))}
-                        {doneTasks.length > 0 && (
-                          <details className="mt-1">
-                            <summary className="cursor-pointer text-[11px] text-faint hover:text-fg">Show {doneTasks.length} completed</summary>
-                            <div className="mt-1.5 space-y-1.5">
-                              {doneTasks.map((task) => (
-                                <TaskRow
-                                  key={task.id}
-                                  task={task}
-                                  hideDate
-                                  onToggle={() =>
-                                    updateTask.mutate(
-                                      { id: task.id, patch: { status: 'todo' } },
-                                      { onSuccess: () => toast('Reopened'), onError: () => toast('Could not update', 'danger') },
-                                    )
-                                  }
-                                />
-                              ))}
-                            </div>
-                          </details>
-                        )}
-                      </div>
-                    </section>
-                  )}
-                </div>
-              )}
-            </Card>
+                    {selectedMilestones.length > 0 && (
+                      <section>
+                        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">Milestones</h3>
+                        <ul className="mt-1.5 space-y-1.5">
+                          {selectedMilestones.map((item) => {
+                            const milestone = milestones.find((entry) => entry.id === item.id) as Milestone | undefined
+                            return (
+                              <li key={item.id} className="rounded-tile bg-accent-soft px-2.5 py-2 text-accent">
+                                <p className="flex items-start gap-1.5 text-[12.5px] font-medium leading-snug">
+                                  <Diamond className="mt-0.5 size-3 shrink-0" />
+                                  <span className="min-w-0 flex-1">{item.title}</span>
+                                </p>
+                                <p className="mt-0.5 text-[10.5px] text-accent/80">{item.detail}</p>
+                                {milestone?.goalId && (
+                                  <Link to={`/goals/${milestone.goalId}`} className="mt-1 inline-block text-[10.5px] underline underline-offset-2">
+                                    Open goal
+                                  </Link>
+                                )}
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </section>
+                    )}
+
+                    {selectedTasks.length > 0 && (
+                      <section>
+                        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">
+                          Tasks · {openTasks.length} open · {doneTasks.length} done
+                        </h3>
+                        <div className="mt-1.5 space-y-1.5">
+                          {openTasks.map((task) => (
+                            <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                          ))}
+                          {doneTasks.length > 0 && (
+                            <details className="mt-1">
+                              <summary className="cursor-pointer text-[11px] text-faint hover:text-fg">Show {doneTasks.length} completed</summary>
+                              <div className="mt-1.5 space-y-1.5">
+                                {doneTasks.map((task) => (
+                                  <TaskRow key={task.id} task={task} hideDate onToggle={() => toggleTask(task)} />
+                                ))}
+                              </div>
+                            </details>
+                          )}
+                        </div>
+                      </section>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </div>
           </div>
         )}
       </PageBody>
