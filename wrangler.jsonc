@@ -6,7 +6,9 @@
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": true
+    // Only API calls go to the Worker first. Pages and files go straight to the
+    // assets, so a slow Worker never blocks the app shell or its modules.
+    "run_worker_first": ["/api/*"]
   },
   // Local development bindings. Freebuff Sites attaches the real DB binding on
   // deploy (sites_add_storage) and injects the FREEBUFF_* vars.

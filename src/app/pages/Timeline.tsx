@@ -1,17 +1,26 @@
-import { ChevronLeft, ChevronRight, Diamond, Target } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, Diamond, Target } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 
 import { addDays, parseDay, shortDate, startOfWeek, todayKey, weekLabel } from '../../shared/dates'
 import { PageBody, PageHeader } from '../components/Shell'
-import { Button, EmptyState, LoadError, useToast } from '../components/ui'
-import { useTimeline, useUpdateTask } from '../lib/api'
+import { Button, Card, EmptyState, LoadError, Stat, useToast } from '../components/ui'
+import { useOverview, useTimeline, useTrackers, useUpdateTask } from '../lib/api'
 import { cx } from '../lib/cx'
+import { TimeCard } from './Trackers'
 
 const WEEKS = 12
 
 function rangeStart(): string {
   return addDays(startOfWeek(todayKey()), -14) // 2 weeks before this week
+}
+
+function fmtMinutes(total: number): string {
+  const hours = Math.floor(total / 60)
+  const minutes = total % 60
+  if (hours > 0 && minutes > 0) return `${hours}h ${minutes}m`
+  if (hours > 0) return `${hours}h`
+  return `${minutes}m`
 }
 
 type Item = {
@@ -25,12 +34,15 @@ type Item = {
 
 export function TimelinePage() {
   const { data, isLoading, isError, refetch } = useTimeline()
+  const overview = useOverview()
+  const trackers = useTrackers()
   const update = useUpdateTask()
   const toast = useToast()
   const [start, setStart] = useState(rangeStart())
   const [selectedGoal, setSelectedGoal] = useState<string | null>(null)
 
   const end = addDays(start, WEEKS * 7 - 1)
+  const today = todayKey()
 
   const goals = (data?.goals ?? []).filter((g) => g.status === 'active' || g.status === 'paused')
   const milestones = data?.milestones ?? []
@@ -50,7 +62,6 @@ export function TimelinePage() {
     return out
   }, [start])
 
-  const today = todayKey()
   const todayWeekIndex = weeks.findIndex((w) => w.start <= today && today <= w.end)
 
   const itemsByGoalWeek = useMemo(() => {
@@ -71,6 +82,19 @@ export function TimelinePage() {
     }
     return map
   }, [milestones, tasks, start])
+
+  // Time management: minutes tracked on tasks and activities.
+  const timeEntries = trackers.data?.time ?? []
+  const weekStart = startOfWeek(today)
+  const minutesOn = (from: string, to: string) =>
+    timeEntries.filter((entry) => entry.day >= from && entry.day <= to).reduce((sum, entry) => sum + entry.minutes, 0)
+  const todayMinutes = minutesOn(today, today)
+  const weekMinutes = minutesOn(weekStart, addDays(weekStart, 6))
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 6)
+    return { day, minutes: minutesOn(day, day) }
+  })
+  const maxDayMinutes = Math.max(1, ...last7.map((d) => d.minutes))
 
   if (isLoading) {
     return (
@@ -113,6 +137,7 @@ export function TimelinePage() {
     ...milestones.filter((m) => !m.dueDate && visibleGoals.some((g) => g.id === m.goalId)).map((m) => ({ kind: 'milestone' as const, m })),
     ...tasks.filter((t) => !t.dueDate && t.status !== 'done' && visibleGoals.some((g) => g.id === t.goalId)).map((t) => ({ kind: 'task' as const, t })),
   ]
+  const stats = overview.data?.stats
 
   return (
     <>
@@ -277,6 +302,50 @@ export function TimelinePage() {
             )}
           </div>
         </div>
+
+        {stats && (
+          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-5">
+            <Stat label="Active goals" value={stats.activeGoals} note={`${stats.openTasks} open tasks`} />
+            <Stat label="Done this week" value={`${stats.doneThisWeek}/${stats.weekTasksTotal || stats.doneThisWeek}`} note={`${stats.dueToday} due today · ${stats.overdue} overdue`} />
+            <Stat label="Task streak" value={`${stats.taskStreak}d`} note="Consecutive days with completed work" />
+            <Stat label="Completion" value={`${stats.completion}%`} note="All tasks, all time" />
+            <Stat label="Time this week" value={fmtMinutes(weekMinutes)} note={`${fmtMinutes(todayMinutes)} today`} />
+          </div>
+        )}
+
+        <Card className="mt-4 max-w-2xl p-4">
+          <header className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h2 className="text-[13.5px] font-semibold">Time tracked</h2>
+              <p className="mt-0.5 text-[11px] text-faint">
+                {fmtMinutes(todayMinutes)} today · {fmtMinutes(weekMinutes)} this week
+              </p>
+            </div>
+          </header>
+          <div className="mt-3 grid grid-cols-7 gap-1.5">
+            {last7.map((item) => {
+              const height = Math.max(4, Math.round((item.minutes / maxDayMinutes) * 40))
+              return (
+                <div key={item.day} className="flex min-w-0 flex-col items-center gap-1" title={`${shortDate(item.day)} · ${fmtMinutes(item.minutes)}`}>
+                  <div className="flex h-10 w-full items-end">
+                    <div
+                      className="w-full rounded-t"
+                      style={{
+                        height,
+                        background: item.day === today ? '#f72585' : item.minutes > 0 ? '#00b4d8' : '#262626',
+                      }}
+                    />
+                  </div>
+                  <span className="text-[9.5px] text-faint">{Number(item.day.slice(8, 10))}</span>
+                </div>
+              )
+            })}
+          </div>
+          <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-faint">
+            <Clock className="size-3" /> Last 7 days · minutes per day
+          </p>
+          {trackers.data && <div className="mt-4"><TimeCard board={trackers.data} /></div>}
+        </Card>
       </PageBody>
     </>
   )

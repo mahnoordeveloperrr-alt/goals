@@ -266,7 +266,7 @@ export function Coach() {
           ) : (
             <div className="mx-auto flex w-full max-w-[760px] flex-col gap-5 px-4 py-6 sm:px-6">
               {messages.map((message) => (
-                <MessageItem key={message.id} message={message} />
+                <MessageItem key={message.id} message={message} onEdit={(content) => setDraft(content)} />
               ))}
               {pending && (
                 <>
@@ -434,11 +434,28 @@ function SetupCard() {
   )
 }
 
-function MessageItem({ message }: { message: Message }) {
+function MessageItem({ message, onEdit }: { message: Message; onEdit?: (content: string) => void }) {
+  const toast = useToast()
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(message.content)
+      toast('Copied')
+    } catch {
+      toast('Copy failed', 'danger')
+    }
+  }
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-bubble rounded-br-[7px] bg-surface-2 px-4 py-2.5 text-[14px] leading-relaxed">{message.content}</div>
+        <div className="group relative max-w-[85%]">
+          <div className="whitespace-pre-wrap rounded-bubble rounded-br-[7px] bg-surface-2 px-4 py-2.5 text-[14px] leading-relaxed">{message.content}</div>
+          <div className="mt-1 flex justify-end gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <button type="button" onClick={() => void copy()} aria-label="Copy message" className="rounded px-1.5 py-0.5 text-[11px] text-faint hover:bg-surface-2 hover:text-fg">Copy</button>
+            {onEdit && (
+              <button type="button" onClick={() => onEdit(message.content)} aria-label="Edit message" className="rounded px-1.5 py-0.5 text-[11px] text-faint hover:bg-surface-2 hover:text-fg">Edit</button>
+            )}
+          </div>
+        </div>
       </div>
     )
   }
@@ -453,6 +470,7 @@ function MessageItem({ message }: { message: Message }) {
         <p className="mb-1 flex items-center gap-2 text-[11px] font-medium text-faint">
           {INTERPRETER.name}
           <span className="text-[10.5px] font-normal">{dayAndTime(message.createdAt)}</span>
+          <button type="button" onClick={() => void copy()} aria-label="Copy message" className="ml-auto rounded px-1.5 py-0.5 text-[10.5px] text-faint hover:bg-surface-2 hover:text-fg">Copy</button>
         </p>
         <Markdown className="prose-chat text-fg">{message.content}</Markdown>
         {payload?.kind === 'answer' && payload.questions && payload.questions.length > 0 && (

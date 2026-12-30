@@ -63,14 +63,14 @@ export function goalPlan(goal: Goal): { has: boolean; total: number; done: numbe
 
 export const CATEGORIES = ['career', 'health', 'finance', 'learning', 'business', 'creative', 'personal', 'relationships'] as const
 export const CATEGORY_TONE: Record<string, string> = {
-  career: 'bg-[#e8eef8] text-[#2d4f7c]',
-  health: 'bg-success-soft text-success',
-  finance: 'bg-warning-soft text-warning',
-  learning: 'bg-[#efe8f8] text-[#5b3d86]',
-  business: 'bg-[#f8ece3] text-[#8a4b1f]',
-  creative: 'bg-[#f8e9ef] text-[#8c3355]',
-  personal: 'bg-surface-2 text-muted',
-  relationships: 'bg-[#e6f2f3] text-[#256b70]',
+  career: 'bg-[#00b4d8] text-black',
+  health: 'bg-[#003e1f] text-[#ffb703]',
+  finance: 'bg-[#ffb703] text-black',
+  learning: 'bg-[#f72585] text-black',
+  business: 'bg-[#c1121f] text-white',
+  creative: 'bg-[#3a0a20] text-[#f72585]',
+  personal: 'bg-[#181818] text-[#b8b8b8]',
+  relationships: 'bg-[#062a33] text-[#00b4d8]',
 }
 /**
  * The two tags that sit above a goal. A goal that only needs your time is the

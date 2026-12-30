@@ -1,15 +1,18 @@
-import { AlarmClock, ArrowUpRight, Coins, ListChecks, Plus, Route, Search, Target, X } from 'lucide-react'
+import { AlarmClock, ArrowUpRight, Coins, ListChecks, Pencil, Plus, Route, Search, Star, Target, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 
-import { dueLabel, todayKey } from '../../shared/dates'
+import { dueLabel, todayKey, MONTHS } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import { goalDueNote, goalDueState, isGoalDue } from '../../shared/goalDue'
 import type { Goal, PhaseKey, Priority } from '../../shared/types'
 import { DonutChart } from '../components/Charts'
+import { GrowthTree } from '../components/GrowthTree'
+import { GoalsWithHabitsCard } from '../components/GoalsWithHabits'
+import { MicButton } from '../components/MicButton'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Button, Card, Dialog, EmptyState, Field, Input, LoadError, Progress, Segmented, Select, Textarea, useToast } from '../components/ui'
-import { useCreateGoal, useGoals, useTasksFromGoals } from '../lib/api'
+import { useAasan, useCreateGoal, useDeleteAllTasks, useDeleteGoal, useGoals, useOverview, useSetFocus, useTasksFromGoals } from '../lib/api'
 import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, goalPlan, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
@@ -19,16 +22,17 @@ type Filter = 'active' | 'paused' | 'achieved' | 'archived' | 'all'
 // importance reads before any card does.
 const PRIORITY_ORDER: Priority[] = ['critical', 'high', 'medium', 'low']
 const PRIORITY_GROUP: Record<Priority, { label: string; band: string; dot: string }> = {
-  critical: { label: 'Critical', band: 'bg-[#3b1013] text-[#ffc4b8]', dot: 'bg-[#ff6b57]' },
-  high: { label: 'High', band: 'bg-[#38230a] text-[#f7ce87]', dot: 'bg-[#f0a94a]' },
-  medium: { label: 'Medium', band: 'bg-[#1e2530] text-[#bdd1e7]', dot: 'bg-[#7fa6cc]' },
-  low: { label: 'Low', band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' },
+  critical: { label: 'Critical', band: 'bg-[#c1121f] text-white', dot: 'bg-white' },
+  high: { label: 'High', band: 'bg-[#ffb703] text-black', dot: 'bg-black' },
+  medium: { label: 'Medium', band: 'bg-[#00b4d8] text-black', dot: 'bg-black' },
+  low: { label: 'Low', band: 'bg-[#003e1f] text-[#ffb703]', dot: 'bg-[#ffb703]' },
 }
 // Goals that passed their due date or fell behind sit above every priority group.
-const DUE_GROUP = { label: 'Due', band: 'bg-[#5a1218] text-[#ffd7d2]', dot: 'bg-[#ff8a70]' }
+const DUE_GROUP = { label: 'Due', band: 'bg-[#f72585] text-black', dot: 'bg-black' }
 
 export function Goals() {
   const { data, isLoading, isError, refetch } = useGoals()
+  const overview = useOverview()
   const [filter, setFilter] = useState<Filter>('active')
   const [creating, setCreating] = useState(false)
   const [prefill, setPrefill] = useState('')
@@ -36,10 +40,14 @@ export function Goals() {
   const [params, setParams] = useSearchParams()
   const [bulkOpen, setBulkOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [phaseFilter, setPhaseFilter] = useState<PhaseKey | ''>('')
+  const [dateFilter, setDateFilter] = useState('')
   const [quick, setQuick] = useState('')
+  const [focusMode, setFocusMode] = useState(() => window.localStorage.getItem('manzil.focusMode.v1') === '1')
   const quickRef = useRef<HTMLInputElement>(null)
   const quickCreate = useCreateGoal()
   const bulk = useTasksFromGoals()
+  const deleteAllTasks = useDeleteAllTasks()
   const toast = useToast()
   // Opened from a phase panel: /goals?new=1&phase=career starts a goal in that phase.
   useEffect(() => {
@@ -48,8 +56,18 @@ export function Goals() {
     setCreating(true)
   }, [params])
   const today = todayKey()
+  const currentMonth = today.slice(0, 7)
   const activeCount = data?.items.filter((goal) => goal.status === 'active').length ?? 0
-  const items = data?.items ?? []
+  const allItems = data?.items ?? []
+  const isInCurrentMonth = (goal: Goal) => (goal.calendarDates ?? []).some((day) => day.startsWith(currentMonth)) || (goal.targetDate ?? '').startsWith(currentMonth)
+  const items = focusMode ? allItems.filter(isInCurrentMonth) : allItems
+  // Focus mode: one goal at a time. Other active goals stay hidden until she
+  // clears focus, finishes the goal, or asks to see them.
+  const aasan = useAasan()
+  const setFocus = useSetFocus()
+  const [showOthers, setShowOthers] = useState(false)
+  const focusId = aasan.data?.focusGoalId ?? null
+  const focusGoal = items.find((goal) => goal.id === focusId && goal.status === 'active') ?? null
   const openGoals = items.filter((goal) => goal.status === 'active' || goal.status === 'paused')
   const averageProgress = openGoals.length ? Math.round(openGoals.reduce((sum, goal) => sum + goal.progress, 0) / openGoals.length) : 0
   const overviewSegments = [
@@ -60,20 +78,35 @@ export function Goals() {
   ]
   const needle = query.trim().toLowerCase()
   const searching = needle.length > 0
-  const inFilter = items.filter((goal) =>
-    filter === 'all'
-      ? true
-      : filter === 'achieved'
-        ? goal.status === 'achieved' || goal.status === 'dropped'
-        : filter === 'archived'
-          ? goal.status === 'archived'
-          : goal.status === filter,
-  )
+  const inFilter = items.filter((goal) => {
+    const statusOk =
+      filter === 'all'
+        ? true
+        : filter === 'achieved'
+          ? goal.status === 'achieved' || goal.status === 'dropped'
+          : filter === 'archived'
+            ? goal.status === 'archived'
+            : goal.status === filter
+    const phaseOk = !phaseFilter || goal.phase === phaseFilter
+    const dateOk = !dateFilter || goal.targetDate === dateFilter
+    return statusOk && phaseOk && dateOk
+  })
   // A search looks at every goal, not only the ones in the chosen status tab.
-  const filtered = searching ? items.filter((goal) => goalMatches(goal, needle)) : inFilter
+  // Phase filter still applies so a phase-wise search stays inside that phase.
+  const filtered = searching
+    ? items.filter((goal) => goalMatches(goal, needle) && (!phaseFilter || goal.phase === phaseFilter) && (!dateFilter || goal.targetDate === dateFilter))
+    : inFilter
+  // Roadmap, milestone and task coverage across every goal in the workspace.
+  const planStats = [
+    { label: 'Roadmap', done: allItems.filter((goal) => goal.steps.length > 0).length },
+    { label: 'Milestones', done: allItems.filter((goal) => goal.counts.milestones > 0).length },
+    { label: 'Tasks', done: allItems.filter((goal) => goal.counts.tasks > 0).length },
+  ].map((row) => ({ ...row, left: allItems.length - row.done }))
+  const hideOthers = Boolean(focusGoal) && !showOthers && !searching && filter === 'active'
+  const visible = hideOthers && focusGoal ? filtered.filter((goal) => goal.id === focusGoal.id) : filtered
   // Due first: active goals whose date has passed and are not finished.
-  const dueGoals = filtered.filter((goal) => isGoalDue(goal, today))
-  const otherGoals = filtered.filter((goal) => !isGoalDue(goal, today))
+  const dueGoals = visible.filter((goal) => isGoalDue(goal, today))
+  const otherGoals = visible.filter((goal) => !isGoalDue(goal, today))
 
   // One line, one key: the goal is saved with sane defaults, and the field
   // keeps the focus so the next goal can be typed straight away.
@@ -104,6 +137,20 @@ export function Goals() {
               <ListChecks className="size-4" />
               Goals to tasks
             </Button>
+            <Button
+              className="flex-1 sm:flex-none"
+              variant="danger"
+              loading={deleteAllTasks.isPending}
+              onClick={() => {
+                if (!window.confirm('Delete all tasks? This cannot be undone.')) return
+                deleteAllTasks.mutate(undefined, {
+                  onSuccess: ({ deleted }) => toast(`${deleted} task${deleted === 1 ? '' : 's'} deleted`),
+                  onError: (error) => toast(error instanceof Error ? error.message : 'Could not delete the tasks', 'danger'),
+                })
+              }}
+            >
+              Delete all tasks
+            </Button>
             <Button className="flex-1 sm:flex-none" variant="primary" onClick={() => setCreating(true)}>
               <Plus className="size-4" />
               New goal
@@ -112,6 +159,13 @@ export function Goals() {
         }
       />
       <PageBody>
+        {/* Both cards share one row: same width and the exact same height. */}
+        <div className="mb-4 grid gap-4 sm:grid-cols-2">
+          <div className="h-[280px] sm:h-[334px] [&>*]:h-full">
+            <GrowthTree stats={overview.data?.stats} loading={overview.isLoading} />
+          </div>
+          <GoalsWithHabitsCard className="h-[280px] sm:h-[334px]" />
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault()
@@ -129,6 +183,10 @@ export function Goals() {
               placeholder="Quick add a goal…"
               aria-label="Quick add goal"
               className="h-full min-w-0 flex-1 bg-transparent text-[13.5px] text-fg outline-none placeholder:text-faint"
+            />
+            <MicButton
+              disabled={quickCreate.isPending}
+              onText={(text) => setQuick((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text))}
             />
           </div>
           <Button type="submit" variant="primary" loading={quickCreate.isPending} disabled={!quick.trim()}>
@@ -169,6 +227,39 @@ export function Goals() {
               </button>
             )}
           </div>
+          <div className="w-full sm:w-44">
+            <Select
+              value={phaseFilter}
+              aria-label="Phase filter"
+              onChange={(e) => setPhaseFilter(phaseOrEmpty(e.target.value))}
+            >
+              <option value="">All phases</option>
+              {PHASE_KEYS.map((option) => (
+                <option key={option} value={option}>
+                  {PHASE_META[option].label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="flex h-9 w-full items-center gap-1.5 rounded-control border border-line-strong bg-surface px-2.5 sm:w-44">
+            <input
+              type="date"
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              aria-label="Target date filter"
+              className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+            />
+            {dateFilter && (
+              <button
+                type="button"
+                aria-label="Clear date filter"
+                onClick={() => setDateFilter('')}
+                className="grid size-5 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
           <Segmented
             value={filter}
             onChange={setFilter}
@@ -180,10 +271,102 @@ export function Goals() {
               { value: 'all', label: 'All' },
             ]}
           />
+          <button
+            type="button"
+            onClick={() => {
+              const next = !focusMode
+              setFocusMode(next)
+              try {
+                window.localStorage.setItem('manzil.focusMode.v1', next ? '1' : '0')
+              } catch {
+                /* ignore */
+              }
+            }}
+            className="rounded-full border border-line-strong px-3 py-1.5 text-[11.5px] font-medium text-muted transition-colors hover:border-fg/40 hover:text-fg"
+          >
+            {focusMode ? 'Focus: on' : 'Focus: off'}
+          </button>
           <span className="text-[12px] text-faint sm:ml-0">
-            {filtered.length} {searching ? 'found' : 'shown'}
+            {visible.length} {searching ? 'found' : 'shown'}
           </span>
         </div>
+
+        {!isLoading && allItems.length > 0 && (
+          <div className="mb-4 grid gap-2 sm:grid-cols-3">
+            {planStats.map((row) => (
+              <div key={row.label} className="flex items-center justify-between gap-2 rounded-tile border border-line bg-surface px-3 py-2">
+                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-faint">{row.label}</span>
+                <span className="text-[12px] tabular-nums">
+                  <span className="font-semibold text-success">{row.done} made</span>
+                  <span className="text-faint"> · {row.left} left</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {activeCount > 0 && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-accent/25 bg-accent-soft/40 px-3.5 py-2.5">
+            <Star className="size-4 shrink-0 text-accent" />
+            {focusGoal ? (
+              <>
+                <p className="min-w-0 flex-1 truncate text-[12.5px]">
+                  <span className="font-semibold">Focus mode:</span> {focusGoal.title}
+                </p>
+                <Button size="sm" variant="ghost" onClick={() => setShowOthers((value) => !value)}>
+                  {showOthers ? 'Baqi chhupao' : `Baqi goals dikhao (${Math.max(0, activeCount - 1)})`}
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={setFocus.isPending}
+                  onClick={() =>
+                    setFocus.mutate(null, {
+                      onSuccess: () => {
+                        setShowOthers(false)
+                        toast('Focus khatam ho gaya')
+                      },
+                      onError: () => toast('Focus nahi hata', 'danger'),
+                    })
+                  }
+                >
+                  Focus khatam karo
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="min-w-0 flex-1 text-[12.5px]">
+                  <span className="font-semibold">Focus mode:</span> ek goal chuno, baqi tab tak chhupe rahenge.
+                </p>
+                <div className="w-full sm:w-64">
+                  <Select
+                    value=""
+                    aria-label="Focus goal chuno"
+                    onChange={(e) => {
+                      const goalId = e.target.value
+                      if (!goalId) return
+                      setFocus.mutate(goalId, {
+                        onSuccess: () => {
+                          setShowOthers(false)
+                          toast('Focus set ho gaya')
+                        },
+                        onError: (error) => toast(error instanceof Error ? error.message : 'Focus set nahi hua', 'danger'),
+                      })
+                    }}
+                  >
+                    <option value="">Goal chuno…</option>
+                    {items
+                      .filter((goal) => goal.status === 'active')
+                      .map((goal) => (
+                        <option key={goal.id} value={goal.id}>
+                          {goal.title}
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+              </>
+            )}
+          </div>
+        )}
 
         {!isLoading && items.length > 0 && (
           <Card className="mb-4 p-4">
@@ -265,7 +448,7 @@ export function Goals() {
             {Array.from(new Set([...PRIORITY_ORDER, ...otherGoals.map((goal) => goal.priority)])).map((priority) => {
               const group = otherGoals.filter((goal) => goal.priority === priority)
               if (!group.length) return null
-              const tone = PRIORITY_GROUP[priority] ?? { label: titleCase(priority), band: 'bg-[#242424] text-[#b9b9b9]', dot: 'bg-[#8a8a8a]' }
+              const tone = PRIORITY_GROUP[priority] ?? { label: titleCase(priority), band: 'bg-[#181818] text-[#b8b8b8]', dot: 'bg-[#808080]' }
               return (
                 <section key={priority}>
                   <h2 className={cx('flex items-center gap-2 rounded-tile px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.09em]', tone.band)}>
@@ -345,6 +528,9 @@ function goalMatches(goal: Goal, needle: string): boolean {
 }
 
 function GoalCard({ goal }: { goal: Goal }) {
+  const navigate = useNavigate()
+  const toast = useToast()
+  const deleteGoal = useDeleteGoal()
   const today = todayKey()
   const due = goalDueState(goal, today)
   const dueNote = goalDueNote(goal, today)
@@ -354,6 +540,11 @@ function GoalCard({ goal }: { goal: Goal }) {
   // tasks. Every approved plan writes at least one of them.
   const plan = goalPlan(goal)
   const hasTasks = goal.counts.tasks > 0
+  const assignedDates = goal.calendarDates ?? []
+  const assigned = assignedDates.length > 0
+  const assignedMonthSet = [...new Set(assignedDates.map((day) => MONTHS[Number(day.slice(5, 7)) - 1]))]
+  const allMonths = assignedMonthSet.length === 12
+  const assignedMonths = allMonths ? 'All months' : assignedMonthSet.join(', ')
   const tag = TRACK_TAG[goal.track]
   return (
     <Link
@@ -382,7 +573,7 @@ function GoalCard({ goal }: { goal: Goal }) {
         {due.due && (
           <span
             title={dueNote ?? 'This goal is due now'}
-            className="inline-flex items-center gap-1 rounded-full bg-[#3b1013] px-1.5 py-0.5 text-[10px] font-semibold text-[#ffc4b8]"
+            className="inline-flex items-center gap-1 rounded-full bg-[#c1121f] px-1.5 py-0.5 text-[10px] font-semibold text-white"
           >
             <AlarmClock className="size-2.5" />
             {dueText}
@@ -392,10 +583,47 @@ function GoalCard({ goal }: { goal: Goal }) {
           <span className={cx('size-1.5 rounded-full', PRIORITY_DOT[goal.priority])} />
           {goal.priority}
         </span>
+        <button
+          type="button"
+          aria-label="Edit goal"
+          title="Edit goal"
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            navigate(`/goals/${goal.id}?edit=1`)
+          }}
+          className="grid size-6 shrink-0 place-items-center rounded-full text-faint hover:bg-surface-2 hover:text-fg"
+        >
+          <Pencil className="size-3.5" />
+        </button>
+        <button
+          type="button"
+          aria-label="Delete goal"
+          title="Delete goal"
+          disabled={deleteGoal.isPending}
+          onClick={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            if (!window.confirm(`Delete "${goal.title}"? Its milestones and tasks go with it. This cannot be undone.`)) return
+            deleteGoal.mutate(goal.id, {
+              onSuccess: () => toast('Goal deleted'),
+              onError: (error) => toast(error instanceof Error ? error.message : 'Could not delete the goal', 'danger'),
+            })
+          }}
+          className="grid size-6 shrink-0 place-items-center rounded-full text-faint hover:bg-[#3a0a0a] hover:text-[#c1121f] disabled:opacity-50"
+        >
+          <Trash2 className="size-3.5" />
+        </button>
       </div>
       <h3 className="mt-2.5 line-clamp-2 text-[14.5px] font-semibold leading-snug tracking-[-0.01em]">{goal.title}</h3>
       <p className="mt-1 line-clamp-2 text-[12.5px] leading-relaxed text-muted">{goal.description || 'No description yet.'}</p>
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <StatusPill
+          ready={assigned}
+          icon={<Target className="size-3" />}
+          label={assigned ? `Assigned ${assignedMonths}` : 'Not assigned'}
+          title={assigned ? `This goal is on the calendar in: ${allMonths ? 'all 12 months' : assignedMonths}` : 'This goal is not on the calendar yet'}
+        />
         <StatusPill
           ready={plan.has}
           icon={<Route className="size-3" />}

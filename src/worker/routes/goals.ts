@@ -46,6 +46,21 @@ function tagInBackground(
   }
 }
 
+// Laziness and avoidance words, in English and Roman Urdu. Any reason is
+// accepted; this only picks which read the person sees.
+const LAZY_REASON =
+  /\b(lazy|laziness|sust|susti|sustee|aalas|alas|aalasi|bore|bored|boring|procrastinat\w*|tal-?matol|taal|avoid\w*|escap\w*|mood\s+(?:nahi|off)|mann?\s+(?:nahi|na)|jee\s+nahi|dil\s+nahi|nahi\s+karna|don'?t\s+feel\s+like|doesn'?t\s+feel\s+like|no\s+motivation|not\s+motivated|motivation\s+nahi|aaj\s+nahi|kal\s+kar\w*)\b/i
+
+function analyseDateReason(reason: string, nextAction: string | null): { verdict: 'laziness' | 'accepted'; analysis: string } {
+  if (LAZY_REASON.test(reason)) {
+    return {
+      verdict: 'laziness',
+      analysis: `Ye laziness ya avoidance lagti hai, asli rukawat nahi. Date change accept hai, lekin kaam wahi rahega aur waqt kam ho gaya. Aaj 10 minute ke liye ye karo: ${nextAction ?? 'is goal ka ek chhota hissa'}.`,
+    }
+  }
+  return { verdict: 'accepted', analysis: `Reason accept kiya: "${reason}". Target date change ho gayi hai. Baaki plan wahi rahega.` }
+}
+
 export const goals = new Hono<AppContext>()
 
 goals.get('/', async (c) => privateJson(c, { items: await listGoals(c.get('db'), c.get('user').sub) }))
@@ -56,6 +71,12 @@ goals.post('/', async (c) => {
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const title = text(input.title, 120)
   if (!title) return c.json({ error: 'title', message: 'Give the goal a title.' }, 400)
+  // Same name already in the workspace: return that goal instead of a duplicate.
+  const existing = await db
+    .prepare(`SELECT id FROM goals WHERE owner_sub = ? AND lower(trim(title)) = ? AND status != 'archived' LIMIT 1`)
+    .bind(owner, title.trim().toLowerCase())
+    .first<{ id: string }>()
+  if (existing) return privateJson(c, { goal: await getGoal(db, owner, existing.id) })
   const description = longText(input.description, 1_500)
   const goalId = id()
   const t = now()
@@ -156,6 +177,15 @@ goals.patch('/:id', async (c) => {
   const previousEvidenceAt = typeof existing.evidence_at === 'number' ? existing.evidence_at : null
   const evidenceChanged = evidence !== String(existing.evidence ?? '')
   const evidenceAt = status === 'achieved' ? (evidenceChanged || !previousEvidenceAt ? now() : previousEvidenceAt) : null
+  // Moving the target date needs a reason. Any reason is accepted; it is kept
+  // with the change and read back to the person.
+  const previousTargetDate = (existing.target_date as string | null) ?? null
+  const nextTargetDate = input.targetDate === undefined ? previousTargetDate : dayOrNull(input.targetDate)
+  const dateChanged = nextTargetDate !== previousTargetDate
+  const dateReason = longText(input.dateChangeReason, 500)
+  if (dateChanged && !dateReason) {
+    return c.json({ error: 'reason', message: 'Why are you changing the target date? Write the reason.' }, 400)
+  }
   // The achievements record shows when a goal was finished, so the date is kept.
   const previousAchievedAt = typeof existing.achieved_at === 'number' ? existing.achieved_at : null
   const achievedAt =
@@ -179,7 +209,7 @@ goals.patch('/:id', async (c) => {
       achievedAt,
       oneOf(input.priority, PRIORITIES, String(existing.priority) as (typeof PRIORITIES)[number]),
       oneOf(input.horizon, HORIZONS, String(existing.horizon) as (typeof HORIZONS)[number]),
-      input.targetDate === undefined ? (existing.target_date as string | null) : dayOrNull(input.targetDate),
+      nextTargetDate,
       input.successMetric === undefined ? String(existing.success_metric) : text(input.successMetric, 240),
       evidence,
       evidenceAt,
@@ -202,7 +232,28 @@ goals.patch('/:id', async (c) => {
   if (input.title !== undefined || input.description !== undefined) {
     tagInBackground(c, db, owner, { id: goalId, title, description, track: String(existing.track ?? 'free') })
   }
-  return privateJson(c, { goal: await getGoal(db, owner, goalId) })
+  if (dateChanged) {
+    const nextTask = await db
+      .prepare(`SELECT title FROM tasks WHERE owner_sub = ? AND goal_id = ? AND status != 'done' ORDER BY COALESCE(due_date, '9999-12-31') ASC LIMIT 1`)
+      .bind(owner, goalId)
+      .first<{ title: string }>()
+    const nextMilestone = nextTask
+      ? null
+      : await db
+          .prepare(`SELECT title FROM milestones WHERE owner_sub = ? AND goal_id = ? AND status != 'done' ORDER BY COALESCE(start_date, due_date, '9999-12-31') ASC LIMIT 1`)
+          .bind(owner, goalId)
+          .first<{ title: string }>()
+    const read = analyseDateReason(dateReason, nextTask?.title ?? nextMilestone?.title ?? null)
+    await db
+      .prepare(`INSERT INTO goal_date_changes (id, owner_sub, goal_id, from_date, to_date, reason, verdict, analysis, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(id(), owner, goalId, previousTargetDate, nextTargetDate, dateReason, read.verdict, read.analysis, now())
+      .run()
+    return privateJson(c, {
+      goal: await getGoal(db, owner, goalId),
+      dateChange: { ...read, fromDate: previousTargetDate, toDate: nextTargetDate, reason: dateReason },
+    })
+  }
+  return privateJson(c, { goal: await getGoal(db, owner, goalId), dateChange: null })
 })
 
 goals.delete('/:id', async (c) => {
@@ -213,10 +264,41 @@ goals.delete('/:id', async (c) => {
     db.prepare(`DELETE FROM tasks WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId),
     db.prepare(`DELETE FROM milestones WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId),
     db.prepare(`DELETE FROM goal_steps WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId),
+    db.prepare(`DELETE FROM goal_dates WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId),
     db.prepare(`UPDATE habits SET goal_id = NULL WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId),
     db.prepare(`DELETE FROM goals WHERE owner_sub = ? AND id = ?`).bind(owner, goalId),
   ])
   return privateJson(c, { ok: true })
+})
+
+// --- Goal calendar dates ---------------------------------------------------
+// A goal keeps one target date. Extra days and months live here, so the same
+// goal can be placed on the calendar many times without moving its target.
+
+goals.post('/:id/dates', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const goalId = c.req.param('id')
+  const goal = await getGoal(db, owner, goalId)
+  if (!goal) return c.json({ error: 'not_found', message: 'That goal no longer exists.' }, 404)
+  const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const day = dayOrNull(input.day)
+  if (!day) return c.json({ error: 'day', message: 'Pick a day for the goal.' }, 400)
+  await db
+    .prepare(`INSERT OR IGNORE INTO goal_dates (id, owner_sub, goal_id, day, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .bind(id(), owner, goalId, day, now())
+    .run()
+  return privateJson(c, { goal: await getGoal(db, owner, goalId) })
+})
+
+goals.delete('/:id/dates', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const goalId = c.req.param('id')
+  const day = dayOrNull(c.req.query('day'))
+  if (!day) return c.json({ error: 'day', message: 'Pick a day to remove.' }, 400)
+  await db.prepare(`DELETE FROM goal_dates WHERE owner_sub = ? AND goal_id = ? AND day = ?`).bind(owner, goalId, day).run()
+  return privateJson(c, { goal: await getGoal(db, owner, goalId) })
 })
 
 // --- Roadmap --------------------------------------------------------------
@@ -233,7 +315,7 @@ goals.post('/:id/steps', async (c) => {
   const goalId = c.req.param('id')
   if (!(await goalExists(db, owner, goalId))) return c.json({ error: 'not_found', message: 'That goal no longer exists.' }, 404)
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
-  const title = text(input.title, 120)
+  const title = text(input.title, 300)
   if (!title) return c.json({ error: 'title', message: 'Name the level.' }, 400)
   const next = await db
     .prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS next FROM goal_steps WHERE owner_sub = ? AND goal_id = ?`)
@@ -241,7 +323,7 @@ goals.post('/:id/steps', async (c) => {
     .first<{ next: number }>()
   await db
     .prepare(`INSERT INTO goal_steps (id, owner_sub, goal_id, title, detail, position, done, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)`)
-    .bind(id(), owner, goalId, title, text(input.detail, 400), Number(next?.next ?? 0), now())
+    .bind(id(), owner, goalId, title, text(input.detail, 1000), Number(next?.next ?? 0), now())
     .run()
   return privateJson(c, { steps: await listGoalSteps(db, owner, goalId) }, 201)
 })
@@ -265,8 +347,8 @@ goals.patch('/:id/steps/:stepId', async (c) => {
   await db
     .prepare(`UPDATE goal_steps SET title = ?, detail = ?, done = ?, done_at = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
-      input.title === undefined ? String(existing.title) : text(input.title, 120) || String(existing.title),
-      input.detail === undefined ? String(existing.detail) : text(input.detail, 400),
+      input.title === undefined ? String(existing.title) : text(input.title, 300) || String(existing.title),
+      input.detail === undefined ? String(existing.detail) : text(input.detail, 1000),
       done ? 1 : 0,
       doneAt,
       owner,
@@ -335,8 +417,8 @@ goals.post('/:id/milestones', async (c) => {
     (await db.prepare(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM milestones WHERE owner_sub = ? AND goal_id = ?`).bind(owner, goalId).first<{ n: number }>())?.n ?? 0,
   )
   await db
-    .prepare(`INSERT INTO milestones (id, owner_sub, goal_id, title, detail, due_date, status, position, created_at) VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?)`)
-    .bind(id(), owner, goalId, title, longText(input.detail, 600), dayOrNull(input.dueDate), position, now())
+    .prepare(`INSERT INTO milestones (id, owner_sub, goal_id, title, detail, start_date, due_date, status, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?)`)
+    .bind(id(), owner, goalId, title, longText(input.detail, 600), dayOrNull(input.startDate), dayOrNull(input.dueDate), position, now())
     .run()
   await recomputeGoal(db, owner, goalId)
   return privateJson(c, { items: await listMilestones(db, owner, goalId) }, 201)
@@ -354,10 +436,11 @@ goals.patch('/:id/milestones/:milestoneId', async (c) => {
   const previousDoneAt = typeof existing.done_at === 'number' ? existing.done_at : null
   const doneAt = status === 'done' ? (String(existing.status) === 'done' && previousDoneAt ? previousDoneAt : now()) : null
   await db
-    .prepare(`UPDATE milestones SET title = ?, detail = ?, due_date = ?, status = ?, done_at = ?, evidence = ? WHERE owner_sub = ? AND id = ?`)
+    .prepare(`UPDATE milestones SET title = ?, detail = ?, start_date = ?, due_date = ?, status = ?, done_at = ?, evidence = ? WHERE owner_sub = ? AND id = ?`)
     .bind(
       input.title === undefined ? String(existing.title) : text(input.title, 160) || String(existing.title),
       input.detail === undefined ? String(existing.detail) : longText(input.detail, 600),
+      input.startDate === undefined ? (existing.start_date as string | null) : dayOrNull(input.startDate),
       input.dueDate === undefined ? (existing.due_date as string | null) : dayOrNull(input.dueDate),
       status,
       doneAt,

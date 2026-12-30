@@ -1,20 +1,20 @@
-import { Brain, Plus, ShieldQuestion, Trash2 } from 'lucide-react'
+import { Brain, Plus, ShieldQuestion, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import type { Confidence, MemoryKind } from '../../shared/types'
 import { PageBody, PageHeader } from '../components/Shell'
 import { Badge, Button, Card, Field, Input, LoadError, Select, Textarea, useToast } from '../components/ui'
-import { useAddMemory, useDeleteMemory, useMemory, useSaveProfile } from '../lib/api'
+import { useAddMemory, useDeleteMemory, useGirl, useMemory, useSaveGirlPoints, useSaveProfile } from '../lib/api'
 import { cx } from '../lib/cx'
 
 const KINDS: MemoryKind[] = ['fact', 'preference', 'constraint', 'resource', 'skill', 'identity']
 const KIND_STYLE: Record<string, string> = {
   fact: 'bg-surface-2 text-muted',
-  preference: 'bg-[#efe8f8] text-[#5b3d86]',
-  constraint: 'bg-danger-soft text-danger',
-  resource: 'bg-success-soft text-success',
-  skill: 'bg-[#e8eef8] text-[#2d4f7c]',
-  identity: 'bg-warning-soft text-warning',
+  preference: 'bg-[#f72585] text-black',
+  constraint: 'bg-[#c1121f] text-white',
+  resource: 'bg-[#003e1f] text-[#00b4d8]',
+  skill: 'bg-[#00b4d8] text-black',
+  identity: 'bg-[#ffb703] text-black',
 }
 
 export function MemoryPage() {
@@ -135,6 +135,8 @@ export function MemoryPage() {
           </Card>
         </div>
 
+        <ThatGirlCard />
+
         <div className="mt-5 grid gap-4 lg:grid-cols-2">
           <FactList
             title="Confirmed"
@@ -159,6 +161,64 @@ export function MemoryPage() {
         )}
       </PageBody>
     </>
+  )
+}
+
+function ThatGirlCard() {
+  const girl = useGirl()
+  const save = useSaveGirlPoints()
+  const toast = useToast()
+  const [points, setPoints] = useState<string | null>(null)
+
+  const savedText = (girl.data?.notes ?? []).map((note) => note.text).join('\n')
+  useEffect(() => {
+    if (girl.data && points === null) setPoints(savedText)
+  }, [girl.data, points, savedText])
+
+  const value = points ?? savedText
+  const dirty = points !== null && value.trim() !== savedText.trim()
+  const count = value.split('\n').filter((line) => line.trim()).length
+
+  return (
+    <Card className="mt-5 p-4">
+      <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
+        <Sparkles className="size-4 text-[#f72585]" /> That Girl
+      </h2>
+      <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+        Likho wo points jin par aap woh girl banna chahti hain: uski habits, uske standards, uske rules. Har point ek line par. Coach in points ko parh kar aap ko usi
+        tarah train karega. Jab aap in se idhar-udhar jayengi, coach foran signal dega.
+      </p>
+      <Textarea
+        className="mt-3"
+        rows={8}
+        value={value}
+        maxLength={4_000}
+        onChange={(e) => setPoints(e.target.value)}
+        placeholder={'e.g.\nSubah 6 baje uthna\nHar din 30 minute padhna\nPhone par 1 ghanta se zyada nahi\nKaam pehle, baad mein manoranjan'}
+      />
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[11px] tabular-nums text-faint">
+          {count} point{count === 1 ? '' : 's'} · {value.length}/4000
+        </span>
+        <Button
+          variant="primary"
+          size="sm"
+          loading={save.isPending}
+          disabled={!dirty}
+          onClick={() =>
+            save.mutate(value, {
+              onSuccess: () => {
+                setPoints(null)
+                toast('That Girl points saved')
+              },
+              onError: () => toast('Could not save the points', 'danger'),
+            })
+          }
+        >
+          Save points
+        </Button>
+      </div>
+    </Card>
   )
 }
 

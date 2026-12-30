@@ -28,7 +28,8 @@ export class AiError extends Error {
  * to an existing Freebuff setup changes nothing).
  */
 export function providerFor(env: Env): ProviderId {
-  if (env.AI_PROVIDER === 'groq' || env.AI_PROVIDER === 'freebuff') return env.AI_PROVIDER
+  if (env.AI_PROVIDER === 'groq' || env.AI_PROVIDER === 'freebuff' || env.AI_PROVIDER === 'openai') return env.AI_PROVIDER
+  if (/api\.openai\.com/i.test(env.OPENAI_BASE_URL ?? '')) return 'openai'
   if (/groq\.com/i.test(env.OPENAI_BASE_URL ?? '')) return 'groq'
   if (env.OPENAI_API_KEY) return 'freebuff'
   if (env.GROQ_API_KEY) return 'groq'
@@ -101,8 +102,9 @@ export async function availableModels(env: Env): Promise<Map<string, Capabilitie
       for (const model of body.data ?? []) {
         if (!isProviderModel(provider, model.id)) continue
         // Groq's list carries no capabilities object, but every chat model there
-        // streams, so presence in its catalogue is the whole answer.
-        models.set(model.id, { streaming: provider === 'groq' ? true : Boolean(model.capabilities?.streaming) })
+        // streams; OpenAI's list does not carry one either, and its chat models
+        // stream too, so presence in the catalogue is the whole answer.
+        models.set(model.id, { streaming: provider === 'groq' || provider === 'openai' ? true : Boolean(model.capabilities?.streaming) })
       }
       cache = { provider, at: Date.now(), models }
       return models
@@ -135,8 +137,11 @@ async function failure(response: Response, env: Env): Promise<AiError> {
   if (status === 403) return new AiError('key_disabled', `The ${label} key is paused, disabled, or blocked in this region.`, 503)
   if (status === 404) return new AiError('model_unavailable', `This model is not available on ${label} right now. Try another.`, 503)
   if (status === 413) return new AiError('too_large', 'The request is too large for this model.', 400)
-  if (status === 429)
+  if (status === 429) {
+    if (code === 'insufficient_quota' || code === 'credit_balance_exhausted' || /credits|quota/i.test(detail))
+      return new AiError('no_credits', `${label} says the key is out of credits. Top it up, then try again.`, 503)
     return new AiError('busy', `${label} allows only so many tokens a minute on this key and the turn needed more. Nothing was saved — wait about a minute, then send it again.`, 429)
+  }
   if (status === 400) return new AiError('refused', detail ? `The request was refused: ${detail}` : 'The request was refused.', 400)
   return new AiError('unavailable', 'The model is unavailable right now. Try again shortly.', 503)
 }
@@ -312,9 +317,10 @@ export async function generateText(
 export async function describeImage(env: Env, dataUrl: string, hint?: string): Promise<string> {
   const provider = providerFor(env)
   // Groq shut down meta-llama/llama-4-scout-17b-16e-instruct on 2026-07-17.
-  // Qwen 3.8 27B is its current multimodal (image + text) model.
-  const model = 'qwen/qwen3.8-27b'
-  if (provider !== 'groq' || !isProviderModel(provider, model)) return ''
+  // Qwen 3.8 27B is its current multimodal (image + text) model. OpenAI's
+  // gpt-4o-mini also reads images.
+  const model = provider === 'openai' ? 'gpt-4o-mini' : 'qwen/qwen3.8-27b'
+  if ((provider !== 'groq' && provider !== 'openai') || !isProviderModel(provider, model)) return ''
   try {
     const text = await generateText(env, {
       model,

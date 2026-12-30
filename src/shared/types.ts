@@ -17,6 +17,149 @@ export type Confidence = 'confirmed' | 'assumed'
 export type Period = 'day' | 'week' | 'month' | 'year'
 export type CheckinKind = 'daily' | 'weekly'
 
+/** How much energy she has today; it decides which tasks Aasan mode shows first. */
+export type EnergyLevel = 'fresh' | 'tired'
+
+/** Aasan mode state: the one focused goal, and today's energy level. */
+export interface AasanState {
+  today: string
+  focusGoalId: string | null
+  energy: EnergyLevel | null
+}
+
+// --- Energy, money and time trackers ---------------------------------------
+
+/** One day's energy level (1 to 5) with an optional note. */
+export interface EnergyEntry {
+  day: string
+  /** 1 = drained … 5 = full. */
+  level: number
+  note: string
+}
+
+export type MoneyKind = 'expense' | 'income'
+
+/** One money entry: an expense or income amount. */
+export interface MoneyEntry {
+  id: string
+  day: string
+  kind: MoneyKind
+  amount: number
+  category: string
+  note: string
+  createdAt: number
+}
+
+/** One loan entry: money lent to or borrowed from someone. */
+export interface LoanEntry {
+  id: string
+  day: string
+  /** 'lent' = I gave money, 'borrowed' = I took money. */
+  direction: 'lent' | 'borrowed'
+  person: string
+  amount: number
+  note: string
+  /** 'open' = not yet settled, 'paid' = settled. */
+  status: 'open' | 'paid'
+  createdAt: number
+}
+
+/** One time entry: minutes spent on an activity. */
+export interface TimeEntry {
+  id: string
+  day: string
+  minutes: number
+  activity: string
+  note: string
+  createdAt: number
+}
+
+/** Everything the tracker page shows. */
+export interface TrackerBoard {
+  today: string
+  /** The last 30 days of energy, newest first. */
+  energy: EnergyEntry[]
+  /** The last 100 money entries, newest first. */
+  money: MoneyEntry[]
+  /** Saved fixed income amount; all expenses come out of it. */
+  fixedIncome: number
+  /** The last 100 time entries, newest first. */
+  time: TimeEntry[]
+  /** The last 100 loan entries, newest first. */
+  loans: LoanEntry[]
+}
+
+// --- Cycle and mood tracker -------------------------------------------------
+
+/** One mood logged on one day. */
+export type MoodKey = 'happy' | 'calm' | 'energetic' | 'low' | 'grateful'
+
+export interface MoodEntry {
+  day: string
+  mood: MoodKey
+  note: string
+}
+
+/** Cycle tracker settings: first day of the last period, and cycle lengths. */
+export interface CycleSettings {
+  lastPeriodStart: string
+  /** null when she does not know it yet; it is set after the next period. */
+  cycleLength: number | null
+  periodLength: number
+  updatedAt: number
+}
+
+/** One PMS symptom key. */
+export type PmsSymptom =
+  | 'cramps'
+  | 'bloating'
+  | 'mood_swings'
+  | 'irritability'
+  | 'headache'
+  | 'fatigue'
+  | 'breast_tenderness'
+  | 'cravings'
+  | 'anxiety'
+  | 'sleep'
+
+/** The symptoms logged on one day. */
+export interface SymptomEntry {
+  day: string
+  symptoms: PmsSymptom[]
+}
+
+export interface CycleBoard {
+  today: string
+  settings: CycleSettings | null
+  /** The last 90 days of moods, newest first. */
+  moods: MoodEntry[]
+  /** The last 90 days of logged symptoms, newest first. */
+  symptoms: SymptomEntry[]
+}
+
+/** The four phases of the menstrual cycle. */
+export type CyclePhase = 'menstrual' | 'follicular' | 'ovulation' | 'luteal'
+
+/** Where today sits in the cycle, computed from the settings and today's date. */
+export interface CycleState {
+  today: string
+  /** Day number inside the current cycle; 1 is the first period day. */
+  dayOfCycle: number
+  /** null when the cycle length is not known yet. */
+  cycleLength: number | null
+  periodLength: number
+  phase: CyclePhase
+  /** null when the cycle length is not known yet. */
+  ovulationDay: number | null
+  cycleStart: string
+  /** The first day of the next predicted period, or null when unknown. */
+  nextPeriod: string | null
+  /** Days to the next period, or null when unknown. */
+  daysToNextPeriod: number | null
+  /** True when the last period start is after today. */
+  notStarted: boolean
+}
+
 /** Whether a check-in is due, and how consistent it has been. */
 export interface CheckinStatus {
   today: string
@@ -57,6 +200,8 @@ export interface Goal {
   priority: Priority
   horizon: Horizon
   targetDate: string | null
+  /** Extra calendar days this goal is shown on, beside its target date. */
+  calendarDates?: string[]
   successMetric: string
   /** Her proof that the goal is done: a link, a file link, or a line. */
   evidence: string
@@ -73,6 +218,7 @@ export interface Milestone {
   goalId: string
   title: string
   detail: string
+  startDate: string | null
   dueDate: string | null
   status: WorkStatus
   position: number
@@ -96,6 +242,18 @@ export interface Task {
   completedAt: number | null
   /** Proof she recorded that the action produced something real. */
   evidence: string
+}
+
+/** A calendar event: a special item with its own date and optional time. */
+export interface CalendarEvent {
+  id: string
+  title: string
+  day: string
+  startTime: string | null
+  endTime: string | null
+  allDay: boolean
+  color: string
+  note: string
 }
 
 export interface HabitDay {
@@ -183,6 +341,21 @@ export interface StrategyTask {
   goalTitle?: string | null
 }
 
+export interface StrategyEvent {
+  title: string
+  day: string
+  startTime?: string | null
+  endTime?: string | null
+  allDay?: boolean
+  note?: string
+}
+
+/** A goal placed on a calendar day (or the first day of a month). */
+export interface StrategyGoalDate {
+  goalTitle: string
+  day: string
+}
+
 export interface StrategyMilestone {
   title: string
   detail: string
@@ -214,6 +387,9 @@ export interface Strategy {
   goals?: StrategyGoal[]
   milestones: StrategyMilestone[]
   tasks: StrategyTask[]
+  events?: StrategyEvent[]
+  /** Existing goals to place on the calendar, several days or months each. */
+  goalDates?: StrategyGoalDate[]
   risks: { risk: string; mitigation: string }[]
   questions: string[]
   recommendations: string[]
@@ -240,6 +416,8 @@ export interface ProposalPayload {
   goals?: StrategyGoal[]
   milestones: StrategyMilestone[]
   tasks: StrategyTask[]
+  events?: StrategyEvent[]
+  goalDates?: StrategyGoalDate[]
   risks: { risk: string; mitigation: string }[]
   approach: string[]
   assessment: string

@@ -2,41 +2,36 @@ export type ThemePref = 'light' | 'dark' | 'system'
 
 const KEY = 'manzil:theme'
 
+// The app is always black now. The pref is kept only so old saved values do
+// not break anything; it no longer changes the colours.
 export function readPref(): ThemePref {
   try {
     const v = localStorage.getItem(KEY)
-    if (v === 'light' || v === 'dark' || v === 'system') return v
+    if (v === 'light' || v === 'dark' || v === 'system') return 'dark'
   } catch {
     /* ignore */
   }
-  return 'system'
+  return 'dark'
 }
 
-export function writePref(p: ThemePref) {
+export function writePref(_p: ThemePref) {
   try {
-    localStorage.setItem(KEY, p)
+    localStorage.setItem(KEY, 'dark')
   } catch {
     /* ignore */
   }
 }
 
-export function resolvedDark(p: ThemePref = readPref()): boolean {
-  if (p === 'dark') return true
-  if (p === 'light') return false
-  try {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  } catch {
-    return false
-  }
+export function resolvedDark(_p: ThemePref = readPref()): boolean {
+  return true
 }
 
-export function applyPref(p: ThemePref) {
-  const dark = resolvedDark(p)
+export function applyPref(_p: ThemePref = readPref()) {
   const root = document.documentElement
-  root.setAttribute('data-theme', dark ? 'dark' : 'light')
-  root.style.colorScheme = dark ? 'dark' : 'light'
+  root.setAttribute('data-theme', 'dark')
+  root.style.colorScheme = 'dark'
   const cs = document.querySelector('meta[name="color-scheme"]')
-  if (cs) cs.setAttribute('content', dark ? 'dark' : 'light')
+  if (cs) cs.setAttribute('content', 'dark')
   const tc = document.querySelector('meta[name="theme-color"]')
-  if (tc) tc.setAttribute('content', dark ? '#121212' : '#f7f6f2')
+  if (tc) tc.setAttribute('content', '#000000')
 }

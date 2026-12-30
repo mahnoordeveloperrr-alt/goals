@@ -41,14 +41,14 @@ export function WaterGlass({ value, className }: { value: number; className?: st
           <path d={INNER_PATH} />
         </clipPath>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#7dd3fc" stopOpacity={0.95} />
-          <stop offset="55%" stopColor="#38bdf8" stopOpacity={0.95} />
-          <stop offset="100%" stopColor="#0284c7" stopOpacity={0.95} />
+          <stop offset="0%" stopColor="#00b4d8" stopOpacity={0.95} />
+          <stop offset="55%" stopColor="#00b4d8" stopOpacity={0.75} />
+          <stop offset="100%" stopColor="#003e1f" stopOpacity={0.95} />
         </linearGradient>
       </defs>
 
       {/* Glass body sits behind the water so the fill shows through. */}
-      <path d={INNER_PATH} fill="rgb(125 211 252 / 0.08)" />
+      <path d={INNER_PATH} fill="rgb(0 180 216 / 0.10)" />
 
       <g clipPath={`url(#${clipId})`}>
         <motion.g
@@ -67,7 +67,7 @@ export function WaterGlass({ value, className }: { value: number; className?: st
               key={`${bubble.x}-${bubble.y}`}
               cx={bubble.x}
               r={bubble.r}
-              fill="#ffffff"
+              fill="#ffb703"
               animate={{ cy: [bubble.y + 34, bubble.y], opacity: [0, 0.75, 0] }}
               transition={{ duration: 2.4, repeat: Infinity, delay: bubble.delay, ease: 'easeInOut' }}
             />
@@ -82,7 +82,7 @@ export function WaterGlass({ value, className }: { value: number; className?: st
       <motion.path
         d="M 43 28 L 48 96"
         fill="none"
-        stroke="#ffffff"
+        stroke="#ffb703"
         strokeOpacity={0.55}
         strokeWidth={3}
         strokeLinecap="round"

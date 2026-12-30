@@ -9,8 +9,8 @@ import { DAILY_MESSAGE_LIMIT, MAX_CONTEXT_MESSAGES, MAX_MESSAGE_CHARS, PROVIDERS
 import { isChatMode, type ChatMode } from '../../shared/decision'
 import { addDays, daysUntil, todayKey } from '../../shared/dates'
 import { goalDueNote, isGoalDue } from '../../shared/goalDue'
-import { inferPhase } from '../../shared/phase'
-import type { Brief, ChatEvent, Goal, Memory, MessagePayload, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
+import { PHASE_META, inferPhase } from '../../shared/phase'
+import type { Brief, ChatEvent, Goal, Memory, MessagePayload, PhaseKey, Proposal, ProposalPayload, Strategy, StrategyGoal } from '../../shared/types'
 import { AiError, aiConfigured, describeImage, providerFor } from '../ai'
 import { applyProposal } from '../approvals'
 import { loadAccountability, recover } from '../agents/accountability'
@@ -31,6 +31,132 @@ import {
   mapProposal,
   mapThread,
 } from '../store'
+
+function calendarDayFromText(text: string): string {
+  const today = todayKey()
+  const lower = text.toLowerCase()
+  const months: Record<string, string> = {
+    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
+    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
+  }
+  if (/\b(next\s+month|agle\s+mahine|agla\s+mahina|agli\s+mah)\b/i.test(lower)) {
+    const d = new Date(`${today}T00:00:00Z`)
+    d.setUTCMonth(d.getUTCMonth() + 1)
+    d.setUTCDate(1)
+    return d.toISOString().slice(0, 10)
+  }
+  if (/(this\s+month|is\s+mahin\w*|iss\s+mahin\w*|current\s+month|is\s+month)/i.test(lower)) {
+    return `${today.slice(0, 7)}-01`
+  }
+  const rangeMatch = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s+|[-/])(20\d{2})\b/i)
+  if (rangeMatch) {
+    const mm = months[rangeMatch[1]!.slice(0, 3).toLowerCase()]
+    if (mm) return `${rangeMatch[2]}-${mm}-01`
+  }
+  const looseMonthYear = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b[\s\S]{0,40}?\b(20\d{2})\b/i)
+  if (looseMonthYear) {
+    const mm = months[looseMonthYear[1]!.slice(0, 3).toLowerCase()]
+    if (mm) return `${looseMonthYear[2]}-${mm}-01`
+  }
+  const ym = text.match(/\b(20\d{2})-(\d{2})\b/)
+  if (ym) return `${ym[1]}-${ym[2]}-01`
+  const single = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i)
+  if (single) {
+    const mm = months[single[1]!.slice(0, 3).toLowerCase()]
+    if (mm) {
+      let year = today.slice(0, 4)
+      const candidate = `${year}-${mm}-01`
+      if (candidate < `${today.slice(0, 7)}-01`) year = String(Number(year) + 1)
+      return `${year}-${mm}-01`
+    }
+  }
+  return `${today.slice(0, 7)}-01`
+}
+
+// Read-only count questions such as "January 2027 me kitne goals hain?" or
+// "total batao". Answered from the database so the Coach never guesses.
+function goalsCountTarget(text: string): { month: string | null } | null {
+  const asksCount =
+    /\b(kitn\w*|how\s+many|ginti|count)\b/i.test(text) ||
+    (/\btotal\b/i.test(text) && /\b(batao|bata|bataen|bataye|hn|hain|hai)\b/i.test(text))
+  if (!asksCount || !/\bgoals?\b/i.test(text)) return null
+  const hasMonth =
+    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(text) ||
+    /\b20\d{2}\b/.test(text) ||
+    /(this\s+month|is\s+mahin\w*|iss\s+mahin\w*|current\s+month)/i.test(text)
+  return { month: hasMonth ? calendarDayFromText(text).slice(0, 7) : null }
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** Every month named in the message as YYYY-MM, in the order written ("jan or feb 2027" -> 2027-01, 2027-02). */
+function monthsFromText(text: string): string[] {
+  const out: string[] = []
+  const re = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text))) {
+    const base = match[1]!.slice(0, 3).toLowerCase()
+    const mm = MONTHS[base]
+    if (!mm) continue
+    const after = text.slice(match.index + match[0].length, match.index + match[0].length + 28)
+    const before = text.slice(Math.max(0, match.index - 20), match.index)
+    const afterYear = after.match(/\b(20\d{2})\b/)?.[1]
+    const beforeYear = before.match(/\b(20\d{2})\b[^\d]*$/)?.[1]
+    // "may" is also an English verb, so it only counts as a month next to a year.
+    if (base === 'may' && !afterYear && !beforeYear) continue
+    let year = afterYear ?? beforeYear
+    if (!year) {
+      const today = todayKey()
+      year = `${today.slice(0, 7)}-01` > `${today.slice(0, 4)}-${mm}-01` ? String(Number(today.slice(0, 4)) + 1) : today.slice(0, 4)
+    }
+    const key = `${year}-${mm}`
+    if (!out.includes(key)) out.push(key)
+  }
+  return out
+}
+
+const EDIT_VERB = /\b(change|update|edit|set|badlo|badal\w*|kardo|krdo|kar\s*do|kar\s*de|karo|kro|daal\w*|dal\w*|rakh\w*|shift|move|hatao|hata\s*do|remove|clear)\b/i
+const PHASE_WORDS: [RegExp, PhaseKey][] = [
+  [/\b(deen|islamic|islam|religio\w*)\b/i, 'deen'],
+  [/\b(career|education|earning|job)\b/i, 'career'],
+  [/\b(personality|confidence|communication)\b/i, 'personality'],
+  [/\b(skills?|learning)\b/i, 'skills'],
+  [/\b(health|fitness)\b/i, 'health'],
+  [/\b(grooming)\b/i, 'grooming'],
+]
+
+function hasWord(text: string, word: string): boolean {
+  const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(text)
+}
+
+type GoalEdit = { goal: Goal; phase?: PhaseKey; targetDate?: string; clearDate?: boolean }
+
+/** "driving goal ka phase health karo" / "reading goal ki date march 2027 kar do" edits one existing goal. */
+function goalEditFromText(text: string, goals: Goal[]): GoalEdit | null {
+  if (!EDIT_VERB.test(text)) return null
+  const found = goals
+    .filter((goal) => goal.status !== 'archived' && goal.title.trim().length >= 2 && hasWord(text, goal.title.trim()))
+    .sort((a, b) => b.title.length - a.title.length)[0]
+  if (!found) return null
+  const wantsPhase = /\b(phase|category)\b/i.test(text)
+  const phase = wantsPhase ? PHASE_WORDS.find(([re]) => re.test(text))?.[1] : undefined
+  const wantsDate = /\b(date|deadline|target|due)\b/i.test(text)
+  const wantsClear = wantsDate && /\b(remove|hatao|hata\s*do|hata|delete|clear|nikal\w*|no\s+date|khali)\b/i.test(text)
+  const explicitDate = /\b20\d{2}-\d{2}-\d{2}\b/.test(text) || /\b\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}\b/.test(text)
+  const calendarWords = /\b(calendar|calender|mahin\w*|months?|add|banao|bana\w*|create|plan|task|habit|rakho|daal\w*)\b/i.test(text)
+  const date = wantsDate || (explicitDate && !calendarWords) ? deadlineFromText(text) : null
+  if (!phase && !date && !wantsClear) return null
+  return { goal: found, ...(phase ? { phase } : {}), ...(date ? { targetDate: date } : {}), ...(wantsClear ? { clearDate: true } : {}) }
+}
+
+/** A rule the person wants remembered, such as "make sure goals are only in Jan or Feb". */
+const RULE_WORD = /\b(make\s*sure|ensure|confirm|sirf|only|must\s+be|hi\s+(?:hona|hone|hon|hain|ho|rahein|rahen|rahy|rakho)|chahiye|chahiy[ei]?|zaroori|yaad\s+rakh\w*|remember)\b/i
+
+function monthLabel(month: string): string {
+  const index = Number(month.slice(5, 7)) - 1
+  return `${MONTH_NAMES[index] ?? month.slice(5, 7)} ${month.slice(0, 4)}`
+}
 
 export const chat = new Hono<AppContext>()
 
@@ -118,6 +244,15 @@ function deadlineFromText(text: string): string | null {
       const year = monDay[3] ?? today.slice(0, 4)
       const date = `${year}-${month}-${monDay[2]!.padStart(2, '0')}`
       return valid(date) ?? (monDay[3] ? null : valid(`${Number(year) + 1}-${month}-${monDay[2]!.padStart(2, '0')}`))
+    }
+  }
+  // "by march 2027" or "in jan 2027" means the last day of that month.
+  const monYear = text.match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,]+(20\d{2})\b/i)
+  if (monYear) {
+    const month = MONTHS[monYear[1]!.slice(0, 3).toLowerCase()]
+    if (month) {
+      const lastDay = new Date(Date.UTC(Number(monYear[2]), Number(month), 0)).getUTCDate()
+      return valid(`${monYear[2]}-${month}-${String(lastDay).padStart(2, '0')}`)
     }
   }
   // "before 2027" means the last day of 2026.
@@ -213,12 +348,53 @@ const cleanGoalTitle = (title: string): string =>
  * goals to create. Reading it directly means every item becomes one goal,
  * whatever the model would have made of the list.
  */
-function goalsFromMessage(text: string): StrategyGoal[] | null {
-  if (!/\bgoals?\b/i.test(text) || !GOAL_MAKE_WORD.test(text) || !isCreateCommand(text)) return null
-  const items = text
+const LIST_ACTION = /\b(add|put|place|rakh\w*|rakho|daal\w*|dal\w*|daldo|schedule|karo|kro|kardo|krdo|kar\s*do|kar\s*de|save|likh\w*|likh\s*do|banao|bana\s*do)\b/i
+const LIST_WHEN =
+  /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b|\b20\d{2}\b|\b(this\s+month|is\s+mahin\w*|iss\s+mahin\w*|next\s+month|agle\s+mahin\w*|agli\s+mah\w*|calendar|calender)\b/i
+
+/** True when the person pasted a list of short items and asked to add or place them, even without the word "goal". */
+function pastedListAdd(text: string): boolean {
+  if (!LIST_ACTION.test(text)) return false
+  const lines = text
     .split(/\r?\n/)
-    .map((line) => line.match(LIST_ITEM)?.[1]?.trim() ?? '')
+    .map((line) => line.trim())
     .filter(Boolean)
+  if (lines.length < 3) return false
+  if (!LIST_WHEN.test(text) && !/\b(goals?|these|ye|yeh|in|sab|all)\b/i.test(text)) return false
+  const items = lines.filter((line) => line.length <= 80 && !/[?!]$/.test(line))
+  return items.length >= 2
+}
+
+/** Page-copy leftovers and headings that are not goals ("Copy", "Edit", "high", markdown headers). */
+const JUNK_GOAL_LINE =
+  /^(copy|edit|delete|share|save|print|download|upload|reply|like|more|menu|high|medium|low|month|week|day|year|active|none|yes|no)$/i
+const JUNK_GOAL_HEAD = /^(start|end|target period|my requested goals|important instructions|goal|goals|month|months|priority|deadline)\b/i
+function junkGoalLine(line: string): boolean {
+  const clean = line.replace(/^[\s>*#\-–]+/, '').replace(/[*#]+/g, '').trim()
+  if (!clean) return true
+  if (/^\d+[.)]?$/.test(clean)) return true
+  if (/→|->/.test(clean)) return true
+  if (JUNK_GOAL_LINE.test(clean)) return true
+  if (JUNK_GOAL_HEAD.test(clean) && /[:\d]|instructions|period|requested/i.test(clean)) return true
+  return false
+}
+
+/** A line that is an instruction to add the list, not one of the goals in it. */
+function listInstructionLine(line: string): boolean {
+  if (line.split(/\s+/).length > 12) return false
+  if (!LIST_ACTION.test(line)) return false
+  return LIST_WHEN.test(line) || /\b(goals?|these|ye|yeh|in|sab|calendar|calender)\b/i.test(line)
+}
+
+function goalsFromMessage(text: string, pasted = false): StrategyGoal[] | null {
+  if (pasted) {
+    if (!LIST_ACTION.test(text)) return null
+  } else if (!/\bgoals?\b/i.test(text) || !GOAL_MAKE_WORD.test(text) || !isCreateCommand(text)) return null
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !listInstructionLine(line))
+  const items = lines.map((line) => (line.match(LIST_ITEM)?.[1] ?? line).trim()).filter((line) => line && !junkGoalLine(line))
   if (items.length < 2) return null
   const deadline = deadlineFromText(text)
   const seen = new Set<string>()
@@ -403,11 +579,22 @@ function savedReply(strategy: Strategy): { reply: string; proposal: { title: str
   } else if (goals.length > 1) parts.push(`${goals.length} goals`)
   if (milestoneCount) parts.push(`${milestoneCount} milestone${milestoneCount === 1 ? '' : 's'}`)
   if (tasks.length) parts.push(`${tasks.length} task${tasks.length === 1 ? '' : 's'}`)
+  const goalDates = strategy.goalDates ?? []
+  if (goalDates.length) parts.push(`${goalDates.length} goal date${goalDates.length === 1 ? '' : 's'} on the calendar`)
   const what = parts.join(', ') || 'the plan'
   const firstTask = tasks[0]
   const when = firstTask ? [firstTask.dueDate, firstTask.startTime].filter(Boolean).join(' ') : ''
   const first = firstTask ? ` First task: ${firstTask.title}${when ? ` (${when})` : ''}.` : ''
-  const title = goals.length === 1 ? goals[0]!.title : goals.length > 1 ? `Add ${goals.length} goals` : tasks.length ? `Add ${tasks.length} task${tasks.length === 1 ? '' : 's'}` : 'Saved plan'
+  const title =
+    goals.length === 1
+      ? goals[0]!.title
+      : goals.length > 1
+        ? `Add ${goals.length} goals`
+        : tasks.length
+          ? `Add ${tasks.length} task${tasks.length === 1 ? '' : 's'}`
+          : goalDates.length
+            ? `Add ${goalDates.length} goal date${goalDates.length === 1 ? '' : 's'} to calendar`
+            : 'Saved plan'
   return {
     reply: `Saved to your workspace: ${what}.${first}`,
     proposal: {
@@ -416,6 +603,74 @@ function savedReply(strategy: Strategy): { reply: string; proposal: { title: str
       rationale: strategy.assessment.slice(0, 500),
     },
     questions: [],
+  }
+}
+
+function noNewGoalsStrategy(): Strategy {
+  return {
+    assessment: 'All the listed goals already exist in the workspace; nothing new to create.',
+    approach: ['Keep the goals that already exist'],
+    goal: null,
+    goals: [],
+    milestones: [],
+    tasks: [],
+    risks: [],
+    questions: [],
+    recommendations: [],
+    confidence: 0.85,
+  }
+}
+
+/** A verb that builds or changes something in the workspace. */
+const BUILD_COMMAND_WORD =
+  /\b(bana\w*|bna\w*|add|create\w*|make|karo|kro|kardo|krdo|kar\s*do|kar\s*de|schedule\w*|likho|likh\s*do|save\w*|rakh\w*|daal\w*|dal\w*|hatao|remove|delete|set\s*karo|update\s*karo|change\s*karo)\b/i
+/** A request for information, not for work. */
+const ASK_QUESTION_WORD =
+  /\b(batao|bata\s*do|bata|bataen|bataye|kya\s+(hai|hain|h|hoon|hu|karun|karon|karu|karna\s+chahiye)|kia\s+(karun|karon|karu|hai|hain)|konsi|kaunsi|konsa|kaunsa|kaise|kyun|kyon|list\s+(bata|do)|suggest|explain|samjhao|difference|matlab|how\s+(do|can|should)|what\s+(is|are|should)|which\b|tell\s+me)\b/i
+/** "X goal banao" / "goal banao: X" -> the goal's own title. */
+function goalTitleFromCommand(text: string): string | null {
+  const first = text.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? text.trim()
+  const stripWhen = (value: string) =>
+    value.replace(/\s+(?:by|before|in|till|until|tak|se\s+pehle|se\s+phaly|phaly|pehle)\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:[\s,]+20\d{2})?\s*$/i, '')
+  if (first.includes(':')) {
+    const after = first.slice(first.indexOf(':') + 1).trim()
+    if (after) return cleanGoalTitle(stripWhen(after).replace(/\s+/g, ' ')).slice(0, 100) || null
+  }
+  const raw = first
+    .replace(/\b(?:goal|goals)\b\s*(?:bana\w*|bna\w*|banado|bana\s*do|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo)\s*/i, '')
+    .replace(/\s*(?:ki|ka|ke|ky|ko)?\s*(?:goal|goals)\s*(?:bana\w*|bna\w*|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo)\b.*$/i, '')
+  const title = cleanGoalTitle(stripWhen(raw).replace(/\s+/g, ' ').trim()).replace(/\s+(?:ki|ka|ke|ky)$/i, '')
+  return title || null
+}
+
+function goalFromTitle(title: string, deadline: string | null, clockTime: string | null): StrategyGoal {
+  const description = title
+  const category = 'personal'
+  return {
+    title,
+    description,
+    category,
+    phase: inferPhase({ title, description, category }),
+    track: clockTime ? 'timed' : 'free',
+    horizon: deadline && daysUntil(deadline) <= 7 ? 'week' : 'quarter',
+    targetDate: deadline,
+    priority: higherPriority('medium', deadline),
+    successMetric: '',
+  }
+}
+
+/** Goal-only creation: the person asked for a goal, not a plan or tasks. */
+function goalOnlyStrategy(goal: StrategyGoal): Strategy {
+  return {
+    assessment: `Added the goal "${goal.title}" as asked. No tasks or habits were created because only a goal was requested.`,
+    approach: ['Keep the goal title in the person\'s own words'],
+    goal,
+    milestones: [],
+    tasks: [],
+    risks: [],
+    questions: [],
+    recommendations: [],
+    confidence: 0.85,
   }
 }
 
@@ -574,6 +829,9 @@ chat.post('/', async (c) => {
   const textOnly = storedContent
     .replace(/!\[([^\]]*)\]\(data:[^)]+\)/g, '[$1 (image)]')
     .replace(/\[video: ([^\]]*)\]\(data:[^)]+\)/g, '[$1 (video)]')
+  // "make sure" / "ensure" name a wish, not an action: drop them before reading
+  // commands, so "make sure goals are only in Jan or Feb" is not read as "make a goal".
+  const cmdText = textOnly.replace(/\bmake\s+sure\b/gi, ' ').replace(/\bensure\b/gi, ' ')
   const imageUrls = [...storedContent.matchAll(/!\[[^\]]*\]\((data:image\/[^)]+)\)/g)].map((m) => m[1])
   const descriptions: string[] = []
   for (const url of imageUrls) {
@@ -642,20 +900,76 @@ chat.post('/', async (c) => {
     .bind(userMessageId, owner, threadId, textOnly, userAt)
     .run()
 
+  const goalsCount = !checkin ? goalsCountTarget(cmdText) : null
   const adjustTitle = !checkin ? adjustGoalTitle(textOnly) : null
-  const priorityCommand = !checkin && !adjustTitle ? priorityUpdateFromText(textOnly) : null
-  const createCommand = !checkin && !priorityCommand && isCreateCommand(textOnly)
+  const priorityCommand = !checkin && !adjustTitle ? priorityUpdateFromText(cmdText) : null
+  // Editing one goal (date or phase) is checked before any create or calendar command.
+  const editCue =
+    !checkin &&
+    !adjustTitle &&
+    EDIT_VERB.test(cmdText) &&
+    (/\b(date|deadline|target|due|phase|category)\b/i.test(cmdText) || /\b20\d{2}-\d{2}-\d{2}\b/.test(cmdText))
+  const goalEdit = editCue ? goalEditFromText(cmdText, await listGoals(db, owner, false)) : null
+  const listIntent = !goalEdit && !checkin && !adjustTitle ? pastedListAdd(cmdText) : false
+  const createCommand = !goalEdit && !checkin && !priorityCommand && (isCreateCommand(cmdText) || listIntent)
   const autoSave = createCommand && !adjustTitle
-  const goalCommand = autoSave && isGoalCommand(textOnly)
+  const listedGoals = !goalEdit && !checkin && !adjustTitle ? goalsFromMessage(cmdText, listIntent) : null
+  const goalCommand = autoSave && isGoalCommand(cmdText)
+  const calendarHasTarget =
+    /\b(calendar|calender|kalendar|mahin\w*|months?|days?|din|years?|saal|weeks?|hafte)\b/i.test(cmdText) ||
+    /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(cmdText) ||
+    /\b20\d{2}\b/.test(cmdText) ||
+    /\b(ye|yeh|is|iss|this|here|yahan|usme|isme|in\s+this)\b/i.test(cmdText)
+  const calendarHasAction = /\b(add|put|place|rakh|rakho|daal|daalo|dal|schedule|karo|kardo|kar\s*do|kar\s*de)\b/i.test(cmdText)
+  const calendarAsk =
+    createCommand &&
+    /\bgoals?\b/i.test(cmdText) &&
+    calendarHasAction &&
+    calendarHasTarget
+  // A pasted list with a month or year ("add nov 2027 k month m add krdo") places those goals on the calendar.
+  const listCalendarAsk = Boolean(listedGoals && listedGoals.length && LIST_WHEN.test(textOnly))
   const explicitToday = /\b(today|aaj|aj|abhi)\b/i.test(textOnly)
+  const removeCalendarCommand =
+    !checkin &&
+    !adjustTitle &&
+    !listedGoals &&
+    /\b(remove|hatao|hata|delete|khali|clear|nikalo)\b/i.test(cmdText) &&
+    /\bgoals?\b/i.test(cmdText) &&
+    (/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/i.test(cmdText) || /\b20\d{2}\b/.test(cmdText) || /\b(this\s+month|is\s+mahin\w*|iss\s+mahin\w*|current\s+month)\b/i.test(cmdText))
   const clockTime = timeFromText(textOnly)
-  const listedGoals = !checkin && !adjustTitle ? goalsFromMessage(textOnly) : null
-  const bulkTasks = !checkin && !listedGoals && !adjustTitle && isAllGoalsTaskRequest(textOnly)
-  const wantsGoals =
-    !checkin && !listedGoals && (Boolean(adjustTitle) || bulkTasks || isGoalsReview(textOnly) || (createCommand && /\bgoals?\b/i.test(textOnly) && PLAN_WORD.test(textOnly)))
-  const candidates = wantsGoals ? await listGoals(db, owner, false) : []
+  const bulkTasks = !checkin && !listedGoals && !adjustTitle && isAllGoalsTaskRequest(cmdText)
+  const wantsGoalsRaw =
+    !goalEdit && !checkin && !listedGoals && (Boolean(adjustTitle) || bulkTasks || isGoalsReview(cmdText) || (createCommand && /\bgoals?\b/i.test(cmdText) && PLAN_WORD.test(cmdText)))
+  const candidates = wantsGoalsRaw ? await listGoals(db, owner, false) : []
   const adjustGoal = adjustTitle ? matchGoal(candidates, adjustTitle) : null
+  // An adjust request whose goal title no longer matches must never turn into a review of every goal.
+  const wantsGoals = adjustTitle ? Boolean(adjustGoal) : wantsGoalsRaw
   const reviewGoals = adjustGoal ? [adjustGoal] : wantsGoals ? focusGoals(candidates, bulkTasks) : []
+  const planRequested = /\b(plan|planning|roadmap|milestones?|tasks?|habits?|routine|steps?|schedule)\b/i.test(textOnly)
+  // "goal banao X" adds the goal only; tasks and milestones need an explicit plan or task request.
+  const simpleGoalCreate =
+    createCommand && goalCommand && !listedGoals && !wantsGoals && !bulkTasks && !calendarAsk && !listCalendarAsk && !planRequested && !adjustTitle
+  const simpleTitle = simpleGoalCreate ? goalTitleFromCommand(textOnly) : null
+  const simpleDuplicate = simpleTitle
+    ? ((await listGoals(db, owner, false)).find((goal) => goal.title.trim().toLowerCase() === simpleTitle.trim().toLowerCase())?.title ?? null)
+    : null
+  // "Make sure goals are only in Jan or Feb" is a rule to remember; it changes nothing by itself.
+  const constraintCommand =
+    !goalEdit && !checkin && !listedGoals && !createCommand && !wantsGoals && !goalsCount && !adjustTitle && !goalCommand && RULE_WORD.test(textOnly)
+      ? monthsFromText(textOnly)
+      : []
+  // A message that only asks for information (batao, kya hai, konsi, how, what) is answered, never turned into tasks.
+  const asksOnly =
+    !checkin &&
+    !listedGoals &&
+    !createCommand &&
+    !wantsGoals &&
+    !goalsCount &&
+    !priorityCommand &&
+    !removeCalendarCommand &&
+    !adjustTitle &&
+    ASK_QUESTION_WORD.test(cmdText) &&
+    !BUILD_COMMAND_WORD.test(cmdText)
   const reviewMemories = reviewGoals.length ? await listMemories(db, owner) : []
   const instruction = checkin
     ? [CHECKINS[checkin]!.instruction, `TODAY: ${todayKey()}`, answers ? `WHAT THEY TOLD YOU\n${answers}` : ''].filter(Boolean).join('\n\n')
@@ -718,9 +1032,9 @@ chat.post('/', async (c) => {
       const mode: ChatMode = checkin
         ? 'execution'
         : requestedMode === 'auto'
-          ? wantsGoals || createCommand || priorityCommand
+          ? goalsCount || wantsGoals || createCommand || priorityCommand || removeCalendarCommand
             ? 'execution'
-            : looksLikeDecision(textOnly)
+            : looksLikeDecision(textOnly) || asksOnly
               ? 'think'
               : 'execution'
           : requestedMode
@@ -730,7 +1044,39 @@ chat.post('/', async (c) => {
         message = `${instruction}\n\n${accountability.context}`
       }
 
-      if (mode === 'think' || mode === 'research') {
+      if (simpleDuplicate) {
+        await insert('interpreter', `Goal "${simpleDuplicate}" is already in your Goals. Nothing new was added.`, { kind: 'answer' }, now())
+      } else if (goalEdit) {
+        const sets: string[] = []
+        const binds: (string | number)[] = []
+        if (goalEdit.phase) {
+          sets.push('phase = ?')
+          binds.push(goalEdit.phase)
+        }
+        if (goalEdit.clearDate) sets.push('target_date = NULL')
+        else if (goalEdit.targetDate) {
+          sets.push('target_date = ?')
+          binds.push(goalEdit.targetDate)
+        }
+        sets.push('updated_at = ?')
+        binds.push(now())
+        await db.prepare(`UPDATE goals SET ${sets.join(', ')} WHERE owner_sub = ? AND id = ?`).bind(...binds, owner, goalEdit.goal.id).run()
+        const changes = [
+          goalEdit.phase ? `phase: ${PHASE_META[goalEdit.phase].label}` : '',
+          goalEdit.clearDate ? 'target date removed' : goalEdit.targetDate ? `target date: ${goalEdit.targetDate}` : '',
+        ].filter(Boolean)
+        await insert('interpreter', `Updated goal "${goalEdit.goal.title}": ${changes.join(', ')}.`, { kind: 'answer' }, now())
+      } else if (constraintCommand.length) {
+        const labels = constraintCommand.map(monthLabel).join(', ')
+        await remember([
+          {
+            kind: 'constraint',
+            content: `Schedule goals and tasks only in ${labels}`,
+            confidence: 'confirmed',
+          },
+        ])
+        await insert('interpreter', `Note kar liya: goals sirf ${labels} me schedule honge, aur main is rule ko yaad rakhunga. Abhi ke goals bhi in months me laane hon to bolo: "ye goals ${labels} me rakho".`, { kind: 'answer' }, now())
+      } else if (mode === 'think' || mode === 'research') {
         // Research Mode always fetches real sources. Think Mode fetches them when
         // the question depends on external facts (deadlines, fees, policies).
         const shouldFetch = mode === 'research' || needsExternalFacts(textOnly)
@@ -747,28 +1093,54 @@ chat.post('/', async (c) => {
         // Manzil Core routes the turn to one specialist. Reviews, adjustments and
         // check-ins stay in the planning loop; recovery and teaching go straight
         // to their own agents; everything else uses the Interpreter and Strategist.
-        const route = checkin || wantsGoals || createCommand || priorityCommand ? 'turn' : coreRoute(textOnly)
-        if (priorityCommand) {
+        const route = checkin || goalsCount || wantsGoals || createCommand || priorityCommand || removeCalendarCommand ? 'turn' : coreRoute(textOnly)
+        if (goalsCount) {
           await send({ type: 'stage', stage: 'understanding' })
-          const activeGoals = (await listGoals(db, owner, false)).filter((goal) => goal.status === 'active')
-          let targets = activeGoals
-          if (priorityCommand.scope === 'recent' && activeGoals.length) {
-            const newest = Math.max(...activeGoals.map((goal) => goal.createdAt))
-            targets = activeGoals.filter((goal) => goal.createdAt >= newest - 12 * 60 * 60 * 1000)
+          const totalRow = await db.prepare(`SELECT COUNT(*) AS c FROM goals WHERE owner_sub = ?`).bind(owner).first<{ c: number }>()
+          const total = Number(totalRow?.c ?? 0)
+          const label = goalsCount.month ? monthLabel(goalsCount.month) : null
+          let reply = `Total goals: ${total}.`
+          if (goalsCount.month && label) {
+            const [monthRow, targetRow] = await Promise.all([
+              db.prepare(`SELECT COUNT(DISTINCT goal_id) AS c FROM goal_dates WHERE owner_sub = ? AND day LIKE ?`).bind(owner, `${goalsCount.month}%`).first<{ c: number }>(),
+              db.prepare(`SELECT COUNT(*) AS c FROM goals WHERE owner_sub = ? AND target_date LIKE ?`).bind(owner, `${goalsCount.month}%`).first<{ c: number }>(),
+            ])
+            const monthCount = Number(monthRow?.c ?? 0)
+            const targetCount = Number(targetRow?.c ?? 0)
+            reply = `${label} me calendar par ${monthCount} goal${monthCount === 1 ? '' : 's'} hain. Target date ${label} wale goals: ${targetCount}. Total goals: ${total}.`
           }
-          if (targets.length) {
-            const at = now()
-            await db.batch(
-              targets.map((goal) =>
-                db.prepare(`UPDATE goals SET priority = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(priorityCommand.priority, at, owner, goal.id),
-              ),
-            )
-          }
-          const reply = targets.length
-            ? `Set priority to ${priorityCommand.priority} for ${targets.length} goal${targets.length === 1 ? '' : 's'}: ${targets.map((goal) => goal.title).join(', ')}.`
-            : 'No active goals found to update.'
           await insert('interpreter', reply, { kind: 'answer' }, now())
-        } else if (route === 'recover') {
+        } else if (priorityCommand) {
+            await send({ type: 'stage', stage: 'understanding' })
+            const activeGoals = (await listGoals(db, owner, false)).filter((goal) => goal.status === 'active')
+            let targets = activeGoals
+            if (priorityCommand.scope === 'recent' && activeGoals.length) {
+              const newest = Math.max(...activeGoals.map((goal) => goal.createdAt))
+              targets = activeGoals.filter((goal) => goal.createdAt >= newest - 12 * 60 * 60 * 1000)
+            }
+            if (targets.length) {
+              const at = now()
+              await db.batch(
+                targets.map((goal) =>
+                  db.prepare(`UPDATE goals SET priority = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(priorityCommand.priority, at, owner, goal.id),
+                ),
+              )
+            }
+            const reply = targets.length
+              ? `Set priority to ${priorityCommand.priority} for ${targets.length} goal${targets.length === 1 ? '' : 's'}: ${targets.map((goal) => goal.title).join(', ')}.`
+              : 'No active goals found to update.'
+            await insert('interpreter', reply, { kind: 'answer' }, now())
+          } else if (removeCalendarCommand) {
+            await send({ type: 'stage', stage: 'understanding' })
+            const startDay = calendarDayFromText(textOnly)
+            const res = await db
+              .prepare(`DELETE FROM goal_dates WHERE owner_sub = ? AND day >= ?`)
+              .bind(owner, startDay)
+              .run()
+            const removed = Number((res as { meta?: { changes?: number } }).meta?.changes ?? 0)
+            const reply = `Removed ${removed} goal placement${removed === 1 ? '' : 's'} from the calendar starting ${startDay} (${startDay.slice(0, 7)}). Your goals themselves are still in the Goals page; delete a goal from its page if you want it gone.`
+            await insert('interpreter', reply, { kind: 'answer' }, now())
+          } else if (route === 'recover') {
         await send({ type: 'stage', stage: 'recovering' })
         const accountability = await loadAccountability(db, owner)
         const reply = await recover(c.env, { context, accountability: accountability.context, history, message: promptText })
@@ -783,7 +1155,8 @@ chat.post('/', async (c) => {
       } else {
         await send({ type: 'stage', stage: 'understanding' })
         const research = !checkin && !wantsGoals && !createCommand ? await researchFor(textOnly) : ''
-        const understanding = listedGoals
+        const skipInterpreter = Boolean(listedGoals) || Boolean(simpleTitle) || calendarAsk
+        const understanding = skipInterpreter
           ? null
           : await interpret(c.env, { context, history, message: research ? `${message}\n\n${research}` : message })
         if (understanding) await remember(understanding.memory)
@@ -793,7 +1166,7 @@ chat.post('/', async (c) => {
         // plan about planning instead of one task per goal. A clear create or
         // plan command never ends as a chat answer: if the Interpreter produced
         // no brief, one is written from the message so the work still happens.
-        const brief = listedGoals
+        const brief = skipInterpreter
           ? createCommandBrief(textOnly)
           : bulkTasks && reviewGoals.length
             ? reviewBrief(reviewGoals, reviewMemories)
@@ -801,21 +1174,36 @@ chat.post('/', async (c) => {
         const parsedDeadline = deadlineFromText(textOnly)
         const targetDeadline = parsedDeadline ?? (explicitToday ? todayKey() : null)
         const forToday = explicitToday && !parsedDeadline
-        if (brief && createCommand && !listedGoals && targetDeadline) applyScheduleOverride(brief, targetDeadline, forToday)
+        if (brief && createCommand && !listedGoals && !simpleTitle && targetDeadline) applyScheduleOverride(brief, targetDeadline, forToday)
         if (brief && createCommand && clockTime) applyTimeOverride(brief, clockTime)
 
         if (!brief) {
           await insert('interpreter', understanding!.reply, { kind: 'answer', questions: understanding!.questions }, now())
         } else {
-          await insert('interpreter', listedGoals ? `Create ${listedGoals.length} goals from the person's list` : brief.objective, { kind: 'brief', brief, readiness: 'ready' }, now())
+          await insert(
+            'interpreter',
+            listedGoals ? `Create ${listedGoals.length} goals from the person's list` : simpleTitle ? `Add goal: ${simpleTitle}` : brief.objective,
+            { kind: 'brief', brief, readiness: 'ready' },
+            now(),
+          )
 
           await send({ type: 'stage', stage: 'strategizing' })
           // A numbered list of goals is created directly, one goal per item.
           // A task for every goal is planned in small batches: one big call over
           // the whole workspace does not fit a free key's tokens a minute.
-          let strategy = listedGoals
-            ? goalListStrategy(listedGoals)
-            : bulkTasks && reviewGoals.length > 0
+          // Avoid recreating goals that already exist in the workspace.
+          const existingGoalTitles = new Set((await listGoals(db, owner, false)).map((goal) => goal.title.trim().toLowerCase()))
+          const newListedGoals = listedGoals ? listedGoals.filter((goal) => !existingGoalTitles.has(goal.title.trim().toLowerCase())) : null
+          const effectiveListed = newListedGoals && newListedGoals.length ? newListedGoals : null
+          let strategy = simpleTitle
+            ? goalOnlyStrategy(goalFromTitle(simpleTitle, targetDeadline, clockTime))
+            : calendarAsk
+              ? noNewGoalsStrategy()
+              : listedGoals
+                ? effectiveListed
+                  ? goalListStrategy(effectiveListed)
+                  : noNewGoalsStrategy()
+                : bulkTasks && reviewGoals.length > 0
               ? (await planForEveryGoal(c.env, { brief, goals: reviewGoals })).strategy
               : await strategize(c.env, {
                   brief,
@@ -825,7 +1213,7 @@ chat.post('/', async (c) => {
                 })
           // The Strategist sometimes returns no goal for a clear "goal banao"
           // command. Build the goal from the person's own words instead.
-          if (goalCommand && !wantsGoals && !bulkTasks && !strategy.goal && !strategy.goals?.length) {
+          if (goalCommand && !wantsGoals && !bulkTasks && !calendarAsk && !strategy.goal && !strategy.goals?.length) {
             const goal = goalFromText(textOnly, targetDeadline, clockTime)
             if (goal) {
               strategy = {
@@ -836,8 +1224,55 @@ chat.post('/', async (c) => {
               }
             }
           }
-          const planned = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
-          if (!planned && createCommand && !reviewGoals.length) {
+          const planned = Boolean(
+            strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length || strategy.goalDates?.length || strategy.events?.length,
+          )
+          // Place goals on the calendar whenever the request (or the model) asks for
+          // it: drop any tasks/milestones/new goals and keep goalDates only.
+          if (createCommand && (calendarAsk || listCalendarAsk || (strategy.goalDates?.length ?? 0) > 0)) {
+            const all = await listGoals(db, owner, true)
+            const active = all.filter((goal) => goal.status !== 'archived')
+            const day = calendarDayFromText(textOnly)
+            const existingTitles = new Set(active.map((goal) => goal.title.trim().toLowerCase()))
+            const modelDates = (strategy.goalDates ?? []).filter(
+              (entry) => entry?.goalTitle && entry?.day && existingTitles.has(String(entry.goalTitle).trim().toLowerCase()),
+            )
+            // Every month named in the message gets the goals ("jan or feb 2027" = both months).
+            const askedMonths = monthsFromText(textOnly)
+            const days = askedMonths.length ? askedMonths.map((month) => `${month}-01`) : [day]
+            const singleMonth = days.length === 1
+            const distinctMonths = new Set(modelDates.map((entry) => String(entry.day).slice(0, 7)))
+            const multiMonth = !singleMonth && distinctMonths.size > 1
+            // When the message lists new goals, place those (created in this turn).
+            // Otherwise place the goals that already exist in the workspace.
+            const sourceTitles = listedGoals && listedGoals.length ? listedGoals.map((goal) => goal.title) : active.map((goal) => goal.title)
+            const uniqueTitles = Array.from(new Set(sourceTitles.map((title) => String(title).trim()).filter(Boolean)))
+            // Match a listed title to an existing goal's own spelling so the calendar entry binds to it.
+            const canonical = new Map(active.map((goal) => [goal.title.trim().toLowerCase(), goal.title.trim()]))
+            let goalDates = multiMonth
+              ? modelDates
+              : uniqueTitles.flatMap((goalTitle) =>
+                  days.map((d) => ({ goalTitle: canonical.get(goalTitle.toLowerCase()) ?? goalTitle, day: d })),
+                )
+            if (singleMonth) goalDates = goalDates.map((entry) => ({ ...entry, day }))
+            if (goalDates.length) {
+              strategy = {
+                assessment: `Placed ${goalDates.length} goal${goalDates.length === 1 ? '' : 's'} on the calendar for ${days.length > 1 ? days.map((d) => monthLabel(d.slice(0, 7))).join(', ') : `${day} (${day.slice(0, 7)})`}. Active goals: ${active.length}. If you want a different month, say e.g. "January 2027 me add karo".`,
+                approach: ['Keep each goal on the calendar without changing its target date'],
+                goal: null,
+                goals: listedGoals && (strategy.goals?.length ?? 0) > 0 ? (strategy.goals ?? []) : [],
+                milestones: [],
+                tasks: [],
+                events: [],
+                goalDates,
+                risks: [],
+                questions: [],
+                recommendations: [],
+                confidence: 0.8,
+              }
+            }
+          }
+          if (!planned && createCommand && !calendarAsk && !listCalendarAsk && !reviewGoals.length && !strategy.goalDates?.length) {
             strategy = fallbackTaskStrategy(textOnly, forToday)
           }
           // Dates, clock times and urgency are set here, never left to chance:
@@ -849,7 +1284,9 @@ chat.post('/', async (c) => {
           // approval card so the person still decides.
           const explained = autoSave ? savedReply(strategy) : await explain(c.env, { brief, strategy, context })
           if (!autoSave) await send({ type: 'stage', stage: 'explaining' })
-          const hasWork = Boolean(strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length)
+          const hasWork = Boolean(
+            strategy.goal || strategy.goals?.length || strategy.milestones.length || strategy.tasks.length || strategy.goalDates?.length || strategy.events?.length,
+          )
           const draft = explained.proposal ?? (hasWork ? { title: strategy.goal?.title ?? 'Proposed plan', summary: strategy.goal?.description ?? '', rationale: strategy.assessment } : null)
 
           if (draft && hasWork) {
@@ -858,6 +1295,8 @@ chat.post('/', async (c) => {
               goals: strategy.goals,
               milestones: strategy.milestones,
               tasks: strategy.tasks,
+              events: strategy.events,
+              goalDates: strategy.goalDates,
               risks: strategy.risks,
               approach: strategy.approach,
               assessment: strategy.assessment,

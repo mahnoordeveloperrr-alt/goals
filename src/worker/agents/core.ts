@@ -27,7 +27,7 @@ const DECISION: RegExp[] = [
   /\b(confus(ed|ion)?|decision|decide|which\s+(one|option|is\s+better)|compare|comparison|better\s+option|choose\s+between|trade[\s-]?off|priorit(y|ies)|main\s+question|dilemma)\b/i,
   /\b(should\s+i|what\s+should\s+i\s+(do|choose)|how\s+(do|can)\s+i\s+(choose|decide|balance|manage\s+(all|both|everything))|help\s+me\s+(decide|choose|think))\b/i,
   /\b(regular|university|college|degree|study|padhai|job|work|business|freelanc\w*|career)\b.{0,60}\b(vs\.?|versus|ya|or)\b.{0,60}\b(home|private|online|distance|regular|job|work|business|freelanc\w*|career|university|college|study|padhai)\b/i,
-  /\b(kaunsa|kaunsi|konsa|konsi|kya\s+karun|kya\s+karna\s+chahiye|kya\s+choose\s+karun|kaise\s+(choose|decide|manage|balance)|mujhe\s+samajh\s+nahi|confused\s+hoon|confusion\s+hai|dono\s+kaise|teeno(n)?\s+(priorit|cheez|goal)|priorit(y|ies)\s+(kaise|set|manage))\b/i,
+  /\b(kaunsa|kaunsi|konsa|konsi|kya\s+karun|kya\s+karon|kya\s+karu|kia\s+karun|kia\s+karon|kia\s+karu|kya\s+karna\s+chahiye|kya\s+choose\s+karun|kaise\s+(choose|decide|manage|balance)|mujhe\s+samajh\s+nahi|mujhy\s+samjh\s+nhi|samjh\s+nhi\s+a|confused\s+hoon|confusion\s+hai|dono\s+kaise|teeno(n)?\s+(priorit|cheez|goal)|priorit(y|ies)\s+(kaise|set|manage))\b/i,
   /\b(dono|both)\b.{0,50}\b(compare|kaise\s+manage|kaise\s+balance|kaun\s+better|kya\s+choose)\b/i,
 ]
 
@@ -36,11 +36,11 @@ const DECISION: RegExp[] = [
 // or "compare" inside the goal text; those are content, not the request.
 const WORK_NOUN = /\b(goals?|tasks?|plans?|planning|milestones?|habits?|routine|roadmap|schedule|steps?|checklist|strategy)\b/i
 const BUILD_VERB =
-  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
+  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kardo|krdo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|rakh\w*|daal\w*|dal\w*|place|put|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
 const NOUN_THEN_VERB =
-  /\b(goals?|tasks?|plans?|planning|milestones?|habits?|routine|roadmap|schedule|steps?|checklist|strategy)\b[\s\S]{0,60}?\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
+  /\b(goals?|tasks?|plans?|planning|milestones?|habits?|routine|roadmap|schedule|steps?|checklist|strategy)\b[\s\S]{0,60}?\b(bana\w*|bna\w*|bna\s*do|bana\s*do|kro|karo|kardo|krdo|kar\s*do|kar\s*de|create\w*|make|add|likho|likh\s*do|rakh\w*|daal\w*|dal\w*|place|put|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b/i
 const VERB_THEN_NOUN =
-  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|create\w*|make|add|likho|likh\s*do|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b[\s\S]{0,50}?\b(goals?|tasks?|plans?|milestones?|habits?|routine|roadmap|steps?|checklist|strategy)\b/i
+  /\b(bana\w*|bna\w*|bna\s*do|bana\s*do|create\w*|make|add|likho|likh\s*do|rakh\w*|daal\w*|dal\w*|place|put|set\s*karo|ready\s*karo|plan\s*karo|schedule\s*karo|update\s*karo|bharo|change\s*karo|badlo|edit\s*karo|build|generate|prepare|design|formulate)\b[\s\S]{0,50}?\b(goals?|tasks?|plans?|milestones?|habits?|routine|roadmap|steps?|checklist|strategy)\b/i
 // Questions that only ask for advice, even when they name a plan or goal.
 const ADVICE_QUESTION = /\b(should\s+i|should\s+we|do\s+i\s+need|is\s+it\s+better|which\s+(plan|goal|task|one)|what\s+should|how\s+should\s+i|kya\s+mujhe|kya\s+main|kya\s+mai|kaunsa|kaunsi|konsa|konsi)\b/i
 
@@ -49,6 +49,7 @@ export function isCreateCommand(text: string): boolean {
   const clean = text.trim()
   if (clean.length < 4) return false
   if (!WORK_NOUN.test(clean) || !BUILD_VERB.test(clean)) return false
+  if (/\b(kitn\w*|how\s+many|ginti|count)\b/i.test(clean) && /\bgoals?\b/i.test(clean)) return false
   if (ADVICE_QUESTION.test(clean)) return false
   return NOUN_THEN_VERB.test(clean) || VERB_THEN_NOUN.test(clean)
 }

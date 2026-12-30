@@ -4,6 +4,7 @@ import { aiConfigured } from './ai'
 import { authMode, requireUser } from './auth'
 import { ensureSchema, errorText, requireDb, schemaProblems } from './db'
 import type { AppContext, Env } from './env'
+import { aasan } from './routes/aasan'
 import { account } from './routes/account'
 import { advanced } from './routes/advanced'
 import { assistant } from './routes/assistant'
@@ -11,9 +12,12 @@ import { selfAnalysis } from './routes/analysis'
 import { skills } from './routes/skills'
 import { chat } from './routes/chat'
 import { checkins } from './routes/checkins'
+import { cycle } from './routes/cycle'
+import { trackers } from './routes/trackers'
 import { push } from './routes/push'
 import { radar } from './routes/radar'
 import { digest } from './routes/digest'
+import { events } from './routes/events'
 import { girl } from './routes/girl'
 import { goals } from './routes/goals'
 import { habits } from './routes/habits'
@@ -63,6 +67,9 @@ app.get('/api/diag', async (c) => {
 const api = new Hono<AppContext>()
 api.use('*', requireUser, requireDb)
 api.route('/', account)
+api.route('/aasan', aasan)
+api.route('/cycle', cycle)
+api.route('/trackers', trackers)
 api.route('/goals', goals)
 api.route('/tasks', tasks)
 api.route('/habits', habits)
@@ -79,6 +86,7 @@ api.route('/chat', chat)
 api.route('/checkins', checkins)
 api.route('/push', push)
 api.route('/digest', digest)
+api.route('/events', events)
 api.route('/proposals', proposals)
 api.route('/', insights)
 // Scheduled tick, callable by cron with the shared secret. Runs due World Radar

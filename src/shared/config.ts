@@ -45,10 +45,18 @@ export const GROQ_MODELS = [
   { id: 'allam-2-7b', name: 'ALLaM 2 7B', description: 'Arabic-first, 4k context; too small for a full plan' },
 ] as const
 
+export const OPENAI_MODELS = [
+  { id: 'gpt-4o-mini', name: 'GPT-4o mini', description: 'Fast and cheap; vision. The Interpreter default on OpenAI.' },
+  { id: 'gpt-4.1-mini', name: 'GPT-4.1 mini', description: 'Cheap, follows instructions closely. The Strategist default on OpenAI.' },
+  { id: 'gpt-4.1', name: 'GPT-4.1', description: 'Stronger reasoning for big plans' },
+  { id: 'gpt-4o', name: 'GPT-4o', description: 'Multimodal (text + images)' },
+] as const
+
 type FreebuffModelId = (typeof MODELS)[number]['id']
 type GroqModelId = (typeof GROQ_MODELS)[number]['id']
-export type ModelId = FreebuffModelId | GroqModelId
-export type ProviderId = 'freebuff' | 'groq'
+type OpenAIModelId = (typeof OPENAI_MODELS)[number]['id']
+export type ModelId = FreebuffModelId | GroqModelId | OpenAIModelId
+export type ProviderId = 'freebuff' | 'groq' | 'openai'
 
 /** The Freebuff API, unless OPENAI_BASE_URL says otherwise. */
 export const FREEBUFF_API_URL = 'https://freebuff.com/api/v1/paid'
@@ -59,6 +67,9 @@ export const FREEBUFF_API_KEYS_URL = 'https://freebuff.com/account/api'
  */
 export const GROQ_API_URL = 'https://api.groq.com/openai/v1'
 export const GROQ_API_KEYS_URL = 'https://console.groq.com/keys'
+/** OpenAI itself: same protocol, key from platform.openai.com. */
+export const OPENAI_API_URL = 'https://api.openai.com/v1'
+export const OPENAI_API_KEYS_URL = 'https://platform.openai.com/api-keys'
 
 /**
  * Two agents, two budgets: the Interpreter runs twice per turn on the cheap
@@ -106,19 +117,34 @@ export const PROVIDERS: Record<ProviderId, ProviderMeta> = {
     strategist: 'openai/gpt-oss-120b',
     fallback: 'openai/gpt-oss-20b',
   },
+  openai: {
+    id: 'openai',
+    label: 'OpenAI',
+    url: OPENAI_API_URL,
+    keyName: 'OPENAI_API_KEY',
+    keyUrl: OPENAI_API_KEYS_URL,
+    models: OPENAI_MODELS,
+    interpreter: 'gpt-4o-mini',
+    strategist: 'gpt-4.1-mini',
+    fallback: 'gpt-4o-mini',
+  },
 }
 
 export const isKnownModel = (value: unknown): value is ModelId =>
-  typeof value === 'string' && (MODELS.some((model) => model.id === value) || GROQ_MODELS.some((model) => model.id === value))
+  typeof value === 'string' &&
+  (MODELS.some((model) => model.id === value) ||
+    GROQ_MODELS.some((model) => model.id === value) ||
+    OPENAI_MODELS.some((model) => model.id === value))
 
 /** Whether a provider can actually serve this id, which is what overrides must satisfy. */
 export const isProviderModel = (provider: ProviderId, value: unknown): value is ModelId =>
   typeof value === 'string' && PROVIDERS[provider].models.some((model) => model.id === value)
 
-export const modelName = (id: string): string => [...MODELS, ...GROQ_MODELS].find((model) => model.id === id)?.name ?? id
+export const modelName = (id: string): string => [...MODELS, ...GROQ_MODELS, ...OPENAI_MODELS].find((model) => model.id === id)?.name ?? id
 
 /** Per-user limits. Conversations are counted per local day (TIMEZONE). */
-export const DAILY_MESSAGE_LIMIT = 40
+// Raised from 40: the owner uses the Coach all day and hit the limit mid-work.
+export const DAILY_MESSAGE_LIMIT = 1000
 /** How much of the thread the Interpreter re-reads. */
 export const MAX_CONTEXT_MESSAGES = 14
 export const MAX_MESSAGE_CHARS = 4_000_000

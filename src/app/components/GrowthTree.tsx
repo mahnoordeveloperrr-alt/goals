@@ -18,9 +18,9 @@ const HEIGHT = 250
 const BASE_X = 160
 const BASE_Y = 226
 
-const LEAF_COLOURS = ['#6f8f5a', '#7e9d64', '#5f7f4f', '#8aa772', '#75945e']
-const BLOSSOM = '#d98b6a'
-const BARK = '#a37c52'
+const LEAF_COLOURS = ['#00b4d8', '#f72585', '#ffb703', '#00b4d8', '#f72585']
+const BLOSSOM = '#ffb703'
+const BARK = '#c1121f'
 
 type Branch = {
   d: string
@@ -120,7 +120,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
           role="img"
           aria-label={`Your tree, ${Math.round(raw * 100)}% grown: ${stats.tasksDoneAll} tasks, ${stats.habitTicks} habit ticks and ${stats.goalsAchieved} goals finished.`}
         >
-          <ellipse cx={BASE_X} cy={BASE_Y + 5} rx={72} ry={7} fill="#000" opacity={0.07} />
+          <ellipse cx={BASE_X} cy={BASE_Y + 5} rx={72} ry={7} fill="#00b4d8" opacity={0.12} />
           <motion.g
             style={{ transformOrigin: `${BASE_X}px ${BASE_Y}px`, transformBox: 'view-box' }}
             animate={{ scale: height }}
@@ -177,7 +177,7 @@ export function GrowthTree({ stats, loading }: { stats?: OverviewStats; loading:
           <path
             d={`M 64 ${BASE_Y + 8} Q ${BASE_X} ${BASE_Y - 1} ${WIDTH - 64} ${BASE_Y + 8}`}
             fill="none"
-            stroke="#c9b79c"
+            stroke="#003e1f"
             strokeWidth={2}
             strokeLinecap="round"
           />

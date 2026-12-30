@@ -11,7 +11,7 @@ type Row = Record<string, unknown>
 export type ApproveResult = {
   ok: true
   goalId: string | null
-  created: { goals: number; milestones: number; tasks: number }
+  created: { goals: number; milestones: number; tasks: number; goalDates: number }
 }
 
 export async function applyProposal(db: D1Database, owner: string, proposal: Proposal): Promise<ApproveResult> {
@@ -21,13 +21,14 @@ export async function applyProposal(db: D1Database, owner: string, proposal: Pro
   // Work planned for goals that already exist carries the goal's title, not an
   // id the agents never saw. Resolve those titles here so the saved plan
   // lands inside the right goal instead of as unlinked tasks.
+  const normTitle = (title: string) => title.trim().toLowerCase().replace(/\s+/g, ' ')
   const goalRows = await db.prepare(`SELECT id, title FROM goals WHERE owner_sub = ?`).bind(owner).all()
   const goalsByTitle = new Map<string, string>()
   for (const goalRow of goalRows.results as Row[]) {
-    const title = String(goalRow.title ?? '').trim().toLowerCase()
+    const title = normTitle(String(goalRow.title ?? ''))
     if (title) goalsByTitle.set(title, String(goalRow.id))
   }
-  const linkedGoal = (title?: string | null) => (title ? goalsByTitle.get(title.trim().toLowerCase()) ?? null : null)
+  const linkedGoal = (title?: string | null) => (title ? goalsByTitle.get(normTitle(title)) ?? null : null)
   const touched = new Set<string>()
 
   const statements: D1PreparedStatement[] = []
@@ -35,13 +36,20 @@ export async function applyProposal(db: D1Database, owner: string, proposal: Pro
   let goalId: string | null = null
   let milestoneCount = 0
   let taskCount = 0
+  let goalDateCount = 0
 
   const newGoals = [...(payload.goal ? [payload.goal] : []), ...(payload.goals ?? [])]
   for (const goal of newGoals) {
+    const key = normTitle(goal.title ?? '')
+    // Never create a second goal with the same name; reuse the one that exists.
+    const existingId = key ? goalsByTitle.get(key) : undefined
+    if (existingId) {
+      if (!goalId) goalId = existingId
+      continue
+    }
     const newId = id()
     if (!goalId) goalId = newId
     touched.add(newId)
-    const key = goal.title.trim().toLowerCase()
     if (key) goalsByTitle.set(key, newId)
     statements.push(
       db
@@ -109,6 +117,34 @@ export async function applyProposal(db: D1Database, owner: string, proposal: Pro
         .bind(id(), owner, taskGoalId, task.title, task.detail, task.dueDate, task.startTime ?? null, task.priority, task.estimateMinutes, t),
     )
   }
+  for (const event of payload.events ?? []) {
+    const allDay = event.allDay === false ? 0 : 1
+    statements.push(
+      db
+        .prepare(
+          `INSERT INTO events (id, owner_sub, title, day, start_time, end_time, all_day, color, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?)`,
+        )
+        .bind(id(), owner, event.title, event.day, allDay ? null : (event.startTime ?? null), allDay ? null : (event.endTime ?? null), allDay, event.note ?? '', t),
+    )
+  }
+
+  // Goals placed on the calendar: extra days and months stay beside the goal's
+  // own target date, so the same goal can sit in many months.
+  const seenDates = new Set<string>()
+  for (const entry of payload.goalDates ?? []) {
+    const idForGoal = linkedGoal(entry.goalTitle)
+    if (!idForGoal || !entry.day) continue
+    const key = `${idForGoal}|${entry.day}`
+    if (seenDates.has(key)) continue
+    seenDates.add(key)
+    goalDateCount += 1
+    statements.push(
+      db
+        .prepare(`INSERT OR IGNORE INTO goal_dates (id, owner_sub, goal_id, day, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .bind(id(), owner, idForGoal, entry.day, t),
+    )
+  }
 
   statements.push(
     db.prepare(`UPDATE proposals SET status = 'approved', decided_at = ? WHERE owner_sub = ? AND id = ?`).bind(t, owner, proposal.id),
@@ -117,5 +153,5 @@ export async function applyProposal(db: D1Database, owner: string, proposal: Pro
   await db.batch(statements)
   for (const touchedId of touched) await recomputeGoal(db, owner, touchedId)
 
-  return { ok: true, goalId, created: { goals: newGoals.length, milestones: milestoneCount, tasks: taskCount } }
+  return { ok: true, goalId, created: { goals: newGoals.length, milestones: milestoneCount, tasks: taskCount, goalDates: goalDateCount } }
 }

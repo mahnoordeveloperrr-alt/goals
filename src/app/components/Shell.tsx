@@ -1,21 +1,23 @@
 import { AnimatePresence, motion } from 'motion/react'
 import {
-  Award,
-  BarChart3,
   Brain,
   Calendar,
-  CalendarCheck,
-  CalendarDays,
   CalendarRange,
   ChevronDown,
+  Compass,
   Gauge,
+  HeartPulse,
+  ListChecks,
+  Palette,
+  PiggyBank,
+  Table,
   Menu as MenuIcon,
   MessageSquare,
   Plus,
   Radar,
+  RefreshCw,
   Repeat,
   Settings as SettingsIcon,
-  Sparkles,
   Target,
   X,
 } from 'lucide-react'
@@ -44,33 +46,39 @@ import { startNewConversation } from '../lib/coach'
 import { cx } from '../lib/cx'
 import { CheerBar } from './Mascot'
 import { Avatar, Button } from './ui'
-import { ThemeToggle } from './ThemeToggle'
 import { InstallPrompt } from './InstallPrompt'
 import { BottomNav } from './BottomNav'
 import { DueSoonWatcher } from './DueSoon'
+import { StartSoonWatcher } from './StartSoon'
 
 const NAV_GROUPS = [
   {
     label: 'Daily',
     items: [
-      { to: '/', label: 'Coach', icon: MessageSquare, end: true },
+      { to: '/', label: 'Aasan', icon: Compass, end: true },
+      { to: '/coach', label: 'Coach', icon: MessageSquare },
       { to: '/goals', label: 'Goals', icon: Target },
-      { to: '/today', label: 'Today', icon: CalendarCheck },
-      { to: '/plan', label: 'Plan', icon: CalendarDays },
-      { to: '/timeline', label: 'Timeline', icon: CalendarRange },
+      { to: '/timeline', label: 'Timeline & Insights', icon: CalendarRange },
       { to: '/calendar', label: 'Calendar', icon: Calendar },
       { to: '/habits', label: 'Habits', icon: Repeat },
+      { to: '/routine', label: 'Routine', icon: ListChecks },
+      { to: '/health', label: 'Health', icon: HeartPulse },
+      { to: '/money', label: 'Money Funds', icon: PiggyBank },
+    ],
+  },
+  {
+    label: 'Create',
+    items: [
+      { to: '/sheets', label: 'Sheets', icon: Table },
+      { to: '/paint', label: 'Paint', icon: Palette },
     ],
   },
   {
     label: 'Grow',
     items: [
-      { to: '/insights', label: 'Insights', icon: BarChart3 },
       { to: '/radar', label: 'World Radar', icon: Radar },
-      { to: '/advanced', label: 'Advanced', icon: Gauge },
+      { to: '/advanced', label: 'Advanced & Skills', icon: Gauge },
       { to: '/memory', label: 'Memory', icon: Brain },
-      { to: '/analysis', label: 'Self-analysis', icon: Sparkles },
-      { to: '/skills', label: 'Skills', icon: Award },
     ],
   },
 ]
@@ -91,7 +99,7 @@ export function Mark({ size = 28, className }: { size?: number; className?: stri
 
 export function Logo({ className, size = 28 }: { className?: string; size?: number }) {
   return (
-    <Link to="/" className={cx('inline-flex items-center gap-2.5', className)} onClick={() => startNewConversation()}>
+    <Link to="/" className={cx('inline-flex items-center gap-2.5', className)}>
       <Mark size={size} />
       <span className="min-w-0">
         <span className="block text-[15px] font-semibold leading-tight tracking-tight">{BRAND}</span>
@@ -163,8 +171,15 @@ export function Shell() {
             <MenuIcon />
           </Button>
           <Logo size={24} />
-          <ThemeToggle />
           <span className="ml-auto" />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Refresh"
+            onClick={() => window.location.reload()}
+          >
+            <RefreshCw />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -184,6 +199,7 @@ export function Shell() {
       <InstallPrompt />
       <BottomNav />
       <DueSoonWatcher />
+      <StartSoonWatcher />
     </div>
   )
 }
@@ -240,7 +256,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
                       <>
                         <item.icon className={cx('size-[17px] shrink-0', isActive ? 'text-accent' : 'text-faint group-hover:text-muted')} />
                         <span className="flex-1 truncate">{item.label}</span>
-                        {item.to === '/' && pending > 0 && (
+                        {item.to === '/coach' && pending > 0 && (
                           <span className="grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-bg">{pending}</span>
                         )}
                       </>
@@ -274,10 +290,6 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
         </div>
       </details>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2">
-        <ThemeToggle />
-        <span className="text-[11px] text-faint">Appearance</span>
-      </div>
       <div className="border-t border-line p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <NavLink
           to="/settings"

@@ -17,7 +17,7 @@ const buttonVariants: Record<ButtonVariant, string> = {
   primary: 'bg-fg text-bg shadow-[inset_0_1px_0_rgb(255_255_255/0.12)] hover:opacity-90',
   secondary: 'border border-line-strong bg-surface text-fg shadow-[0_1px_1px_rgb(27_26_23/0.04)] hover:bg-surface-2',
   ghost: 'text-muted hover:bg-surface-2 hover:text-fg',
-  danger: 'bg-danger text-bg hover:opacity-90',
+  danger: 'bg-danger text-white hover:opacity-90',
 }
 const buttonSizes: Record<ButtonSize, string> = {
   md: 'h-9 px-3.5 text-[13.5px]',
@@ -70,8 +70,8 @@ type Tone = 'neutral' | 'success' | 'warning' | 'danger'
 const toneClasses: Record<Tone, string> = {
   neutral: 'bg-surface-2 text-muted',
   success: 'bg-success-soft text-success',
-  warning: 'bg-warning-soft text-warning',
-  danger: 'bg-danger-soft text-danger',
+  warning: 'bg-warning text-black',
+  danger: 'bg-danger text-white',
 }
 export function Badge({ tone = 'neutral', className, children }: { tone?: Tone; className?: string; children: ReactNode }) {
   return <span className={cx('inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2 text-[12px] font-medium', toneClasses[tone], className)}>{children}</span>

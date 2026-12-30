@@ -126,6 +126,7 @@ export function mapMilestone(row: Row): Milestone {
     goalId: str(row.goal_id),
     title: str(row.title),
     detail: str(row.detail),
+    startDate: nullableStr(row.start_date),
     dueDate: nullableStr(row.due_date),
     status: str(row.status, 'todo') as Milestone['status'],
     position: num(row.position),
@@ -223,16 +224,24 @@ export async function listGoals(db: D1Database, owner: string, includeClosed = t
     .all()
   const stepRows = await db.prepare(`SELECT * FROM goal_steps WHERE owner_sub = ? ORDER BY position ASC`).bind(owner).all()
   const steps = mapGoalSteps(stepRows.results as Row[])
+  const dateRows = await db.prepare(`SELECT goal_id, day FROM goal_dates WHERE owner_sub = ? ORDER BY day ASC`).bind(owner).all()
+  const dates = new Map<string, string[]>()
+  for (const row of (dateRows.results ?? []) as Row[]) {
+    const goalId = str(row.goal_id)
+    dates.set(goalId, [...(dates.get(goalId) ?? []), str(row.day)])
+  }
   return (rows.results as Row[]).map((row) => {
     const goal = mapGoal(row)
-    return { ...goal, steps: steps.get(goal.id) ?? [] }
+    return { ...goal, calendarDates: dates.get(goal.id) ?? [], steps: steps.get(goal.id) ?? [] }
   })
 }
 
 export async function getGoal(db: D1Database, owner: string, goalId: string): Promise<Goal | null> {
   const row = await db.prepare(`${GOAL_SELECT} WHERE g.owner_sub = ? AND g.id = ?`).bind(owner, goalId).first<Row>()
   if (!row) return null
-  return { ...mapGoal(row), steps: await listGoalSteps(db, owner, goalId) }
+  const dateRows = await db.prepare(`SELECT day FROM goal_dates WHERE owner_sub = ? AND goal_id = ? ORDER BY day ASC`).bind(owner, goalId).all()
+  const calendarDates = (dateRows.results ?? []).map((r) => str((r as Row).day))
+  return { ...mapGoal(row), calendarDates, steps: await listGoalSteps(db, owner, goalId) }
 }
 
 export async function listMilestones(db: D1Database, owner: string, goalId?: string): Promise<Milestone[]> {
@@ -413,16 +422,25 @@ async function talentContext(db: D1Database, owner: string): Promise<string> {
  */
 export async function buildContext(db: D1Database, owner: string): Promise<string> {
   const today = todayKey()
-  const [profile, memories, goals, tasks, habits, pending] = await Promise.all([
+  const [profile, memories, goals, tasks, habits, pending, girlRows] = await Promise.all([
     getProfile(db, owner),
     listMemories(db, owner, 40),
     listGoals(db, owner, false),
     listTasks(db, owner, { openOnly: true, limit: 80 }),
     listHabits(db, owner),
     db.prepare(`SELECT COUNT(*) AS n FROM proposals WHERE owner_sub = ? AND status = 'pending'`).bind(owner).first<{ n: number }>(),
+    db.prepare(`SELECT body FROM girl_notes WHERE owner_sub = ? ORDER BY created_at ASC LIMIT 40`).bind(owner).all(),
   ])
   const lines: string[] = [`Today is ${today}.`]
   if (profile.context.trim()) lines.push(`Long-term context the person wrote:\n${profile.context.trim().slice(0, 1_500)}`)
+  const girlPoints = (girlRows.results as Row[]).map((row) => str(row.body)).filter(Boolean)
+  if (girlPoints.length) {
+    lines.push(
+      `THAT GIRL — the girl she wants to become, in her own points. Keep every plan and answer aligned with these points, and signal any drift from them:\n${girlPoints
+        .map((point) => `- ${point}`)
+        .join('\n')}`,
+    )
+  }
   if (goals.length || habits.length) {
     lines.push(
       `The six phases (each goal and habit starts with its phase in brackets): ${Object.values(PHASE_META)

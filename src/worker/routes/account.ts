@@ -72,7 +72,7 @@ account.get('/ai/check', async (c) => {
 account.delete('/account/data', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const tables = ['chat_messages', 'proposals', 'threads', 'habit_logs', 'habits', 'tasks', 'milestones', 'goals', 'memories', 'profiles']
+  const tables = ['chat_messages', 'proposals', 'threads', 'habit_logs', 'habits', 'tasks', 'milestones', 'goals', 'memories', 'profiles', 'day_focus', 'day_energy', 'cycle_settings', 'mood_logs', 'day_symptoms', 'energy_logs', 'money_logs', 'time_logs', 'loan_logs', 'events']
   await db.batch(tables.map((table) => db.prepare(`DELETE FROM ${table} WHERE owner_sub = ?`).bind(owner)))
   return privateJson(c, { ok: true })
 })

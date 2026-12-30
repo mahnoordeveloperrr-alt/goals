@@ -311,6 +311,137 @@ const SCHEMA = [
     created_at INTEGER NOT NULL,
     PRIMARY KEY (owner_sub, kind, day)
   )`,
+  // Aasan mode: the one goal she is focusing on right now, if any.
+  `CREATE TABLE IF NOT EXISTS day_focus (
+    owner_sub TEXT PRIMARY KEY,
+    goal_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  )`,
+  // Aasan mode: the energy level she picked for each day.
+  `CREATE TABLE IF NOT EXISTS day_energy (
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    energy TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, day)
+  )`,
+  // Cycle tracker: last period start and cycle lengths. One row per person.
+  `CREATE TABLE IF NOT EXISTS cycle_settings (
+    owner_sub TEXT PRIMARY KEY,
+    last_period_start TEXT NOT NULL,
+    cycle_length INTEGER NOT NULL DEFAULT 28,
+    period_length INTEGER NOT NULL DEFAULT 5,
+    updated_at INTEGER NOT NULL
+  )`,
+  // Mood tracker: one mood per day, with an optional short note.
+  `CREATE TABLE IF NOT EXISTS mood_logs (
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    mood TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, day)
+  )`,
+  // PMS symptoms logged each day as a JSON list of symptom keys.
+  `CREATE TABLE IF NOT EXISTS day_symptoms (
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    symptoms TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, day)
+  )`,
+  // Energy tracker: one level (1 to 5) and note per day.
+  `CREATE TABLE IF NOT EXISTS energy_logs (
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, day)
+  )`,
+  // Money tracker: one row per expense or income entry.
+  `CREATE TABLE IF NOT EXISTS money_logs (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'expense',
+    amount REAL NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT 'Other',
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS money_logs_owner ON money_logs(owner_sub, day DESC)`,
+  // Fixed income: one saved income amount per person that pays for all expenses.
+  `CREATE TABLE IF NOT EXISTS money_fixed (
+    owner_sub TEXT PRIMARY KEY,
+    amount REAL NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL
+  )`,
+  // Time tracker: one row per activity block, with minutes spent.
+  `CREATE TABLE IF NOT EXISTS time_logs (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    minutes INTEGER NOT NULL DEFAULT 0,
+    activity TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS time_logs_owner ON time_logs(owner_sub, day DESC)`,
+  // Loan tracker: money lent to or borrowed from someone, with settle status.
+  `CREATE TABLE IF NOT EXISTS loan_logs (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    day TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT 'lent',
+    person TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS loan_logs_owner ON loan_logs(owner_sub, day DESC)`,
+  // Calendar events: special items with their own date and optional time.
+  `CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    title TEXT NOT NULL,
+    day TEXT NOT NULL,
+    start_time TEXT,
+    end_time TEXT,
+    all_day INTEGER NOT NULL DEFAULT 1,
+    color TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS events_owner_day ON events(owner_sub, day)`,
+  // Extra calendar days for a goal, so one goal can sit in many months.
+  `CREATE TABLE IF NOT EXISTS goal_dates (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS goal_dates_day ON goal_dates(owner_sub, goal_id, day)`,
+  // One-time data cleanups already done.
+  `CREATE TABLE IF NOT EXISTS app_flags (
+    key TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+  )`,
+  // Every goal target-date change, with the reason she gave and the read of it.
+  `CREATE TABLE IF NOT EXISTS goal_date_changes (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    from_date TEXT,
+    to_date TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    verdict TEXT NOT NULL DEFAULT 'accepted',
+    analysis TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS goal_date_changes_owner ON goal_date_changes(owner_sub, goal_id, created_at DESC)`,
 ]
 
 /**
@@ -336,6 +467,7 @@ const MIGRATIONS = [
   // Proof attached to a finished task or milestone when it needs verification.
   `ALTER TABLE tasks ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE milestones ADD COLUMN evidence TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE milestones ADD COLUMN start_date TEXT`,
 ]
 
 // Only a finished flag is cached. A promise must not be shared between requests:
@@ -379,6 +511,19 @@ async function initSchema(db: D1Database): Promise<void> {
       // A duplicate column means the database already has it; that is fine.
       if (!/duplicate column/i.test(message)) noteProblem(`${sql.slice(0, 80)}: ${message}`)
     }
+  }
+  // Goals only show on calendar months the person adds by hand. Clear the old
+  // automatic placements once, so the calendar starts empty.
+  try {
+    const flag = await db.prepare(`SELECT 1 AS done FROM app_flags WHERE key = 'clear_goal_dates_v1'`).first()
+    if (!flag) {
+      await db.batch([
+        db.prepare(`DELETE FROM goal_dates`),
+        db.prepare(`INSERT OR IGNORE INTO app_flags (key, at) VALUES ('clear_goal_dates_v1', ?)`).bind(now()),
+      ])
+    }
+  } catch (error) {
+    noteProblem(`clear goal dates: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

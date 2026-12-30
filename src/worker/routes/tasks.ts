@@ -121,6 +121,17 @@ tasks.patch('/:id', async (c) => {
   return privateJson(c, { task: mapTask(row!) })
 })
 
+tasks.delete('/all', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const rows = await db.prepare(`SELECT goal_id FROM tasks WHERE owner_sub = ?`).bind(owner).all()
+  const goalIds = new Set((rows.results as { goal_id: string | null }[]).map((row) => row.goal_id).filter((value): value is string => Boolean(value)))
+  const countRow = await db.prepare(`SELECT COUNT(*) AS c FROM tasks WHERE owner_sub = ?`).bind(owner).first<{ c: number }>()
+  await db.prepare(`DELETE FROM tasks WHERE owner_sub = ?`).bind(owner).run()
+  for (const goalId of goalIds) await recomputeGoal(db, owner, goalId)
+  return privateJson(c, { ok: true, deleted: Number(countRow?.c ?? 0) })
+})
+
 tasks.delete('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub

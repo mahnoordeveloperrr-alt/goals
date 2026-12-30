@@ -183,6 +183,18 @@ function parseStrategy(raw: Record<string, unknown>): Strategy {
     ? raw.milestones.map(parseMilestone).filter((m): m is StrategyMilestone => Boolean(m)).slice(0, 5)
     : []
   const tasks = Array.isArray(raw.tasks) ? raw.tasks.map(parseTask).filter((t): t is StrategyTask => Boolean(t)).slice(0, 8) : []
+  const goalDates = Array.isArray(raw.goalDates)
+    ? raw.goalDates
+        .map((item) => {
+          if (!item || typeof item !== 'object') return null
+          const row = item as Record<string, unknown>
+          const goalTitle = s(row.goalTitle, 120)
+          const day = s(row.day, 10)
+          return goalTitle && isDateKey(day) ? { goalTitle, day } : null
+        })
+        .filter((item): item is { goalTitle: string; day: string } => Boolean(item))
+        .slice(0, 80)
+    : []
   const risks = Array.isArray(raw.risks)
     ? raw.risks
         .map((item) => {
@@ -212,6 +224,7 @@ function parseStrategy(raw: Record<string, unknown>): Strategy {
       : null,
     milestones,
     tasks,
+    ...(goalDates.length ? { goalDates } : {}),
     risks,
     questions: list(raw.questions, 3, 220),
     recommendations: list(raw.recommendations, 5, 240),

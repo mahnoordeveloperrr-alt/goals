@@ -4,7 +4,7 @@
 // but remains readable when the connection drops. Other API/auth routes stay
 // network-only: a cached 401 or a stale plan would be worse than an honest
 // failure.
-const SHELL_CACHE = 'manzil-shell-v6'
+const SHELL_CACHE = 'manzil-shell-v154'
 const DATA_CACHE = 'manzil-data-v3'
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon.svg']
 
@@ -12,7 +12,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      // Bypass the browser HTTP cache so a new shell is never filled with old HTML.
+      .then((cache) => cache.addAll(SHELL.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   )
 })
@@ -64,7 +65,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           const copy = response.clone()
           caches.open(SHELL_CACHE).then((cache) => cache.put('/', copy))

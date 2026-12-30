@@ -213,6 +213,8 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
         <Badge tone="neutral">
           {payload?.milestones.length ?? 0} milestones · {taskCount} tasks
         </Badge>
+        {(payload?.events?.length ?? 0) > 0 && <Badge tone="neutral">{payload?.events?.length} events</Badge>}
+        {(payload?.goalDates?.length ?? 0) > 0 && <Badge tone="neutral">{payload?.goalDates?.length} goal dates</Badge>}
         <Badge tone={priority === 'critical' ? 'danger' : priority === 'high' ? 'warning' : 'neutral'}>{priority}</Badge>
       </div>
       {proposal.rationale && pending && (
@@ -253,6 +255,32 @@ export function ProposalCard({ proposal }: { proposal: Proposal }) {
                   </ul>
                 </div>
               ))}
+              {(payload.goalDates?.length ?? 0) > 0 && (
+                <div>
+                  <p className="text-[12.5px] font-medium">Goals on calendar</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {payload.goalDates?.map((entry, index) => (
+                      <li key={`${entry.goalTitle}-${entry.day}-${index}`} className="text-[12px] text-muted">
+                        · {entry.goalTitle}
+                        <span className="text-faint"> · {entry.day}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {(payload.events?.length ?? 0) > 0 && (
+                <div>
+                  <p className="text-[12.5px] font-medium">Events</p>
+                  <ul className="mt-1 space-y-0.5">
+                    {payload.events?.map((event) => (
+                      <li key={event.title + event.day} className="text-[12px] text-muted">
+                        · {event.title}
+                        <span className="text-faint"> · {event.day}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {payload.tasks.length > 0 && (
                 <div>
                   <p className="text-[12.5px] font-medium">Additional tasks</p>

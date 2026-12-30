@@ -4,7 +4,9 @@ import { addDays } from '../../shared/dates'
 import { shortDate } from '../../shared/dates'
 import type { DueSoonItem } from '../../shared/dueTime'
 import { useDueSoon, useUpdateGoal, useUpdateTask } from '../lib/api'
+import type { DateChangeResult } from '../lib/api'
 import { showLocalNotification } from '../lib/notifications'
+import { DateChangeResultDialog, ReasonFields } from './DateChange'
 import { Button, Dialog, useToast } from './ui'
 
 const itemKey = (item: DueSoonItem): string => `${item.kind}:${item.id}:${item.dueDate}`
@@ -38,6 +40,9 @@ export function DueSoonWatcher() {
   const toast = useToast()
   const [active, setActive] = useState<DueSoonItem | null>(null)
   const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState<'prompt' | 'reason'>('prompt')
+  const [reason, setReason] = useState('')
+  const [dateResult, setDateResult] = useState<DateChangeResult | null>(null)
   const [urlParam, setUrlParam] = useState<{ keep: string | null; extend: string | null }>(() => {
     if (typeof window === 'undefined') return { keep: null, extend: null }
     const params = new URLSearchParams(window.location.search)
@@ -90,6 +95,8 @@ export function DueSoonWatcher() {
 
   const keepDate = () => {
     if (active) setFlag(keptKey(active))
+    setStep('prompt')
+    setReason('')
     setActive(null)
   }
 
@@ -100,6 +107,8 @@ export function DueSoonWatcher() {
     const done = () => {
       markKept(active)
       setBusy(false)
+      setStep('prompt')
+      setReason('')
       setActive(null)
       toast(`Date moved to ${shortDate(nextDate)}`)
     }
@@ -108,7 +117,28 @@ export function DueSoonWatcher() {
       toast(error instanceof Error ? error.message : 'Could not move the date', 'danger')
     }
     if (active.kind === 'task') updateTask.mutate({ id: active.id, patch: { dueDate: nextDate } }, { onSuccess: done, onError: fail })
-    else updateGoal.mutate({ id: active.id, patch: { targetDate: nextDate } }, { onSuccess: done, onError: fail })
+    else {
+      if (!reason.trim()) return
+      updateGoal.mutate(
+        { id: active.id, patch: { targetDate: nextDate, dateChangeReason: reason.trim() } },
+        {
+          onSuccess: (data) => {
+            if (data.dateChange) setDateResult(data.dateChange)
+            done()
+          },
+          onError: fail,
+        },
+      )
+    }
+  }
+
+  const startMove = () => {
+    if (!active) return
+    if (active.kind === 'goal') {
+      setStep('reason')
+      return
+    }
+    moveDate()
   }
 
   function markKept(item: DueSoonItem): void {
@@ -116,42 +146,67 @@ export function DueSoonWatcher() {
   }
 
   const nextDate = active ? addDays(active.dueDate, 1) : null
+  const asking = step === 'reason' && Boolean(active)
   return (
+    <>
     <Dialog
       open={Boolean(active)}
       onClose={keepDate}
-      title={active ? `Due in ${Math.max(1, active.minutesLeft)} min` : 'Due soon'}
-      description="Do you want to move this date forward, or keep it?"
+      title={
+        asking
+          ? 'Why move this date?'
+          : active
+            ? `Due in ${Math.max(1, active.minutesLeft)} min`
+            : 'Due soon'
+      }
+      description={asking ? 'The target date is moving. Tell me why. Any reason is accepted.' : 'Do you want to move this date forward, or keep it?'}
       width={420}
       footer={
-        <>
-          <Button onClick={keepDate} disabled={busy}>
-            Keep date
-          </Button>
-          <Button variant="primary" loading={busy} onClick={moveDate}>
-            Move to {nextDate ? shortDate(nextDate) : 'next day'}
-          </Button>
-        </>
+        asking ? (
+          <>
+            <Button onClick={() => setStep('prompt')} disabled={busy}>
+              Back
+            </Button>
+            <Button variant="primary" loading={busy} disabled={!reason.trim()} onClick={moveDate}>
+              Move to {nextDate ? shortDate(nextDate) : 'next day'}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={keepDate} disabled={busy}>
+              Keep date
+            </Button>
+            <Button variant="primary" loading={busy} onClick={startMove}>
+              Move to {nextDate ? shortDate(nextDate) : 'next day'}
+            </Button>
+          </>
+        )
       }
     >
-      {active && (
-        <div className="space-y-2.5">
-          <div className="rounded-tile bg-surface-2/70 px-3 py-2.5">
-            <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">
-              {active.kind === 'goal' ? 'Goal target date' : active.startTime ? `Task at ${active.startTime}` : 'Task due date'}
-            </p>
-            <p className="mt-1 text-[13.5px] font-medium leading-snug">{active.title}</p>
-            <p className="mt-1 text-[11.5px] text-muted">
-              {active.startTime && active.kind === 'task'
-                ? `Due ${shortDate(active.dueDate)} at ${active.startTime}.`
-                : `Its date ends at the end of ${shortDate(active.dueDate)}.`}
+      {asking && active && nextDate ? (
+        <ReasonFields reason={reason} onChange={setReason} fromDate={active.dueDate} toDate={nextDate} goalTitle={active.title} />
+      ) : (
+        active && (
+          <div className="space-y-2.5">
+            <div className="rounded-tile bg-surface-2/70 px-3 py-2.5">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-faint">
+                {active.kind === 'goal' ? 'Goal target date' : active.startTime ? `Task at ${active.startTime}` : 'Task due date'}
+              </p>
+              <p className="mt-1 text-[13.5px] font-medium leading-snug">{active.title}</p>
+              <p className="mt-1 text-[11.5px] text-muted">
+                {active.startTime && active.kind === 'task'
+                  ? `Due ${shortDate(active.dueDate)} at ${active.startTime}.`
+                  : `Its date ends at the end of ${shortDate(active.dueDate)}.`}
+              </p>
+            </div>
+            <p className="text-[12px] leading-relaxed text-muted">
+              If it is not finished by then, it moves into Due. Moving the date pushes it one day forward and keeps the rest of the plan as it is.
             </p>
           </div>
-          <p className="text-[12px] leading-relaxed text-muted">
-            If it is not finished by then, it moves into Due. Moving the date pushes it one day forward and keeps the rest of the plan as it is.
-          </p>
-        </div>
+        )
       )}
     </Dialog>
+    <DateChangeResultDialog result={dateResult} onClose={() => setDateResult(null)} />
+    </>
   )
 }

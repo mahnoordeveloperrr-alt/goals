@@ -2,11 +2,16 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 
 import type { DueSoonItem } from '../../shared/dueTime'
 import type {
+  AasanState,
   AchievementBoard,
   AdvancedBoard,
   BreakdownResult,
   Briefing,
+  CalendarEvent,
   CheckinStatus,
+  CycleBoard,
+  CycleSettings,
+  EnergyLevel,
   GirlBoard,
   GirlPart,
   GirlReading,
@@ -22,7 +27,10 @@ import type {
   Habit,
   Me,
   Memory,
+  MoneyKind,
+  MoodKey,
   Overview,
+  PmsSymptom,
   Period,
   Plan,
   Profile,
@@ -38,6 +46,7 @@ import type {
   Task,
   Thread,
   ThreadPage,
+  TrackerBoard,
   WeeklyReviewReport,
 } from '../../shared/types'
 
@@ -80,7 +89,7 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 }
 
 /** Everything the workspace edits can move these queries. */
-export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['due-soon'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements']]) {
+export function refresh(client: QueryClient, keys: string[][] = [['goals'], ['goal'], ['overview'], ['plan'], ['timeline'], ['tasks', 'day'], ['due-soon'], ['habits'], ['phases'], ['phase'], ['advanced'], ['radar'], ['memory'], ['proposals'], ['threads'], ['thread'], ['me'], ['checkins'], ['achievements'], ['aasan']]) {
   for (const key of keys) void client.invalidateQueries({ queryKey: key })
 }
 
@@ -115,7 +124,52 @@ export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () 
 export const usePlan = (period: Period, anchor: string) =>
   useQuery({ queryKey: ['plan', period, anchor], queryFn: () => api<Plan>(`/plan?period=${period}&anchor=${anchor}`) })
 
-export const useTimeline = () => useQuery({ queryKey: ['timeline'], queryFn: () => api<{ goals: Goal[]; milestones: Milestone[]; tasks: Task[] }>('/timeline') })
+export const useTimeline = () => useQuery({ queryKey: ['timeline'], queryFn: () => api<{ goals: Goal[]; milestones: Milestone[]; tasks: Task[] }>('/timeline'), refetchOnWindowFocus: true, staleTime: 0 })
+
+/** Open tasks assigned to one exact day, across all goals. */
+export const useDayTasks = (day: string) =>
+  useQuery({
+    queryKey: ['tasks', 'day', day],
+    queryFn: () => api<{ items: Task[] }>(`/tasks?status=open&from=${day}&to=${day}`),
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  })
+
+export const useEvents = (from?: string, to?: string) =>
+  useQuery({
+    queryKey: ['events', from ?? '', to ?? ''],
+    queryFn: () =>
+      api<{ items: CalendarEvent[] }>(
+        `/events${from || to ? `?${new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString()}` : ''}`,
+      ),
+  })
+
+export function useCreateEvent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { title: string; day: string; startTime?: string | null; endTime?: string | null; allDay?: boolean; color?: string; note?: string }) =>
+      api<{ event: CalendarEvent }>('/events', { method: 'POST', json: input }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['events'] }),
+  })
+}
+
+export function useUpdateEvent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<{ title: string; day: string; startTime: string | null; endTime: string | null; allDay: boolean; color: string; note: string }> }) =>
+      api<{ event: CalendarEvent }>(`/events/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['events'] }),
+  })
+}
+
+export function useDeleteEvent() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api(`/events/${id}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['events'] }),
+  })
+}
+
 export const useDueSoon = () =>
   useQuery({
     queryKey: ['due-soon'],
@@ -237,6 +291,14 @@ export function useDeleteGirlNote() {
   })
 }
 
+export function useSaveGirlPoints() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (points: string) => api<GirlBoard>('/girl/points', { method: 'PUT', json: { points } }),
+    onSuccess: (data) => client.setQueryData(['girl'], data),
+  })
+}
+
 export function useAddMoodPin() {
   const client = useQueryClient()
   return useMutation({
@@ -287,6 +349,175 @@ export const useCheckins = () =>
     retry: false,
   })
 
+// --- Aasan mode ------------------------------------------------------------
+
+export const useAasan = () =>
+  useQuery({ queryKey: ['aasan'], queryFn: () => api<AasanState>('/aasan'), staleTime: 30_000 })
+
+export function useSaveEnergy() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (energy: EnergyLevel) => api<AasanState>('/aasan/energy', { method: 'POST', json: { energy } }),
+    onSuccess: (data) => client.setQueryData(['aasan'], data),
+  })
+}
+
+export function useSetFocus() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (goalId: string | null) => api<AasanState>('/aasan/focus', { method: 'POST', json: { goalId } }),
+    onSuccess: (data) => client.setQueryData(['aasan'], data),
+  })
+}
+
+// --- Cycle and mood tracker ------------------------------------------------
+
+export const useCycle = () => useQuery({ queryKey: ['cycle'], queryFn: () => api<CycleBoard>('/cycle'), staleTime: 30_000 })
+
+export function useSaveCycleSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Pick<CycleSettings, 'lastPeriodStart' | 'cycleLength' | 'periodLength'>) =>
+      api<CycleBoard>('/cycle/settings', { method: 'PUT', json: input }),
+    onSuccess: (data) => client.setQueryData(['cycle'], data),
+  })
+}
+
+export function useLogMood() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { mood: MoodKey; day?: string; note?: string }) => api<CycleBoard>('/cycle/mood', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['cycle'], data),
+  })
+}
+
+export function useClearMood() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (day: string) => api<CycleBoard>(`/cycle/mood/${day}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['cycle'], data),
+  })
+}
+
+export function useLogSymptoms() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { symptoms: PmsSymptom[]; day?: string }) => api<CycleBoard>('/cycle/symptoms', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['cycle'], data),
+  })
+}
+
+/** Deletes the cycle setup, all moods, or all symptoms. */
+export function useDeleteCycleData() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (kind: 'settings' | 'moods' | 'symptoms') => api<CycleBoard>(`/cycle/${kind}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['cycle'], data),
+  })
+}
+
+// --- Energy, money and time trackers ---------------------------------------
+
+export const useTrackers = () =>
+  useQuery({ queryKey: ['trackers'], queryFn: () => api<TrackerBoard>('/trackers'), staleTime: 30_000 })
+
+export function useSaveEnergyLog() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { level: number; note?: string; day?: string }) =>
+      api<TrackerBoard>('/trackers/energy', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useLogMoney() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { kind: MoneyKind; amount: number; category?: string; note?: string; day?: string }) =>
+      api<TrackerBoard>('/trackers/money', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useSaveFixedIncome() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (amount: number) => api<TrackerBoard>('/trackers/money/fixed', { method: 'PUT', json: { amount } }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useLogTime() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { minutes: number; activity: string; note?: string; day?: string }) =>
+      api<TrackerBoard>('/trackers/time', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export type TrackerKind = 'energy' | 'money' | 'time'
+
+/** Deletes one entry: the day for energy, the row id for money and time. */
+export function useDeleteTrackerEntry() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ kind, key }: { kind: TrackerKind; key: string }) =>
+      api<TrackerBoard>(`/trackers/${kind}/${key}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useAutoTime() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<TrackerBoard>('/trackers/time/auto', { method: 'POST' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useClearTracker() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (kind: TrackerKind) => api<TrackerBoard>(`/trackers/${kind}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useLogLoan() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { direction: 'lent' | 'borrowed'; person: string; amount: number; note?: string; day?: string }) =>
+      api<TrackerBoard>('/trackers/loan', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useUpdateLoan() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'open' | 'paid' }) =>
+      api<TrackerBoard>(`/trackers/loan/${id}`, { method: 'PATCH', json: { status } }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useDeleteLoan() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<TrackerBoard>(`/trackers/loan/${id}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useClearLoan() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<TrackerBoard>('/trackers/loan', { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
 // --- Goals ----------------------------------------------------------------
 
 export type GoalInput = {
@@ -302,6 +533,16 @@ export type GoalInput = {
   status?: string
   /** Proof she writes when she marks the goal achieved. */
   evidence?: string
+  /** Why the target date is being changed. Required when targetDate changes. */
+  dateChangeReason?: string
+}
+
+export type DateChangeResult = {
+  verdict: 'laziness' | 'accepted'
+  analysis: string
+  fromDate: string | null
+  toDate: string | null
+  reason: string
 }
 
 export function useCreateGoal() {
@@ -315,7 +556,24 @@ export function useCreateGoal() {
 export function useUpdateGoal() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Partial<GoalInput> }) => api<{ goal: Goal }>(`/goals/${id}`, { method: 'PATCH', json: patch }),
+    mutationFn: ({ id, patch }: { id: string; patch: Partial<GoalInput> }) =>
+      api<{ goal: Goal; dateChange?: DateChangeResult | null }>(`/goals/${id}`, { method: 'PATCH', json: patch }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useAddGoalDate() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, day }: { id: string; day: string }) => api<{ goal: Goal }>(`/goals/${id}/dates`, { method: 'POST', json: { day } }),
+    onSuccess: () => refresh(client),
+  })
+}
+
+export function useRemoveGoalDate() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, day }: { id: string; day: string }) => api<{ goal: Goal }>(`/goals/${id}/dates?day=${encodeURIComponent(day)}`, { method: 'DELETE' }),
     onSuccess: () => refresh(client),
   })
 }
@@ -328,8 +586,8 @@ export function useDeleteGoal() {
 export function useAddMilestone() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ goalId, title, dueDate }: { goalId: string; title: string; dueDate?: string | null }) =>
-      api(`/goals/${goalId}/milestones`, { method: 'POST', json: { title, dueDate } }),
+    mutationFn: ({ goalId, title, startDate, dueDate }: { goalId: string; title: string; startDate?: string | null; dueDate?: string | null }) =>
+      api(`/goals/${goalId}/milestones`, { method: 'POST', json: { title, startDate, dueDate } }),
     onSuccess: () => refresh(client),
   })
 }
@@ -337,7 +595,7 @@ export function useAddMilestone() {
 export function useUpdateMilestone() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ goalId, id, patch }: { goalId: string; id: string; patch: { status?: string; title?: string; dueDate?: string | null } }) =>
+    mutationFn: ({ goalId, id, patch }: { goalId: string; id: string; patch: { status?: string; title?: string; startDate?: string | null; dueDate?: string | null } }) =>
       api(`/goals/${goalId}/milestones/${id}`, { method: 'PATCH', json: patch }),
     onSuccess: () => refresh(client),
   })
@@ -432,6 +690,14 @@ export function useUpdateTask() {
 export function useDeleteTask() {
   const client = useQueryClient()
   return useMutation({ mutationFn: (id: string) => api(`/tasks/${id}`, { method: 'DELETE' }), onSuccess: () => refresh(client) })
+}
+
+export function useDeleteAllTasks() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<{ ok: boolean; deleted: number }>('/tasks/all', { method: 'DELETE' }),
+    onSuccess: () => refresh(client),
+  })
 }
 
 // --- Habits ---------------------------------------------------------------

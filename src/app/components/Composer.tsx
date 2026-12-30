@@ -184,7 +184,7 @@ export function Composer({
     const rec = new Ctor()
     rec.continuous = true
     rec.interimResults = true
-    rec.lang = 'en-US'
+    rec.lang = 'en-IN';
     let finalText = ''
     rec.onresult = (e) => {
       let interimText = ''

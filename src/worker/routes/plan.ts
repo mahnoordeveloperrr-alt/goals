@@ -60,7 +60,7 @@ insights.get('/timeline', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const [goals, milestones, tasks] = await Promise.all([
-    listGoals(db, owner, false),
+    listGoals(db, owner, true),
     listMilestones(db, owner),
     listTasks(db, owner, { limit: 500 }),
   ])

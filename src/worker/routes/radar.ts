@@ -11,7 +11,7 @@ import type { RadarAdaptation } from '../../shared/types'
 import { buildRadarBoard, getRadarAlert, getRadarSettings, saveRadarSettings } from '../agents/radarBoard'
 import { AiError, aiConfigured, providerFor } from '../ai'
 import { privateJson } from '../auth'
-import { id, now } from '../db'
+import { errorText, id, now } from '../db'
 import type { AppContext } from '../env'
 import { runRadarScan } from '../radarRun'
 import { getGoal, recomputeGoal } from '../store'
@@ -71,12 +71,13 @@ radar.post('/tick', async (c) => {
   if (last && now() - Number(last.started_at ?? 0) < 6 * 3600_000) {
     return privateJson(c, { scanned: false, reason: 'recent' })
   }
-  try {
-    const result = await runRadarScan(c.env, db, owner, 'app_open')
-    return privateJson(c, { scanned: true, newAlerts: result.newAlerts, scan: result.scan })
-  } catch (error) {
-    return readAiError(c, error)
-  }
+  // Never keep the app-open request open for a scan (AI retries can take a
+  // minute). Start the scan in the background and answer at once.
+  const task = runRadarScan(c.env, db, owner, 'app_open').catch((error) => {
+    console.warn('Radar tick scan failed:', errorText(error))
+  })
+  c.executionCtx.waitUntil(task)
+  return privateJson(c, { scanned: true })
 })
 
 radar.post('/alerts/:id/dismiss', async (c) => {

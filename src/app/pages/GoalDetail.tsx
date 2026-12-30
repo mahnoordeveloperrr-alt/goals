@@ -1,12 +1,14 @@
 import { ArrowLeft, Check, ChevronDown, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
-import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
-import { dueLabel, shortDate, todayKey } from '../../shared/dates'
+import { MONTHS, dueLabel, shortDate, todayKey } from '../../shared/dates'
 import { PHASE_KEYS, PHASE_META, phaseOrEmpty } from '../../shared/phase'
 import { goalDueNote, isGoalDue } from '../../shared/goalDue'
-import type { Goal, GoalStep, Milestone, Task } from '../../shared/types'
+import type { Goal, GoalStep, Milestone, PhaseKey, Task } from '../../shared/types'
 import { PageBody } from '../components/Shell'
+import { GoalInstructionsCard } from '../components/GoalInstructions'
+import { DateChangeResultDialog, ReasonFields } from '../components/DateChange'
 import { Badge, Button, ConfirmDialog, Dialog, EmptyState, Field, Input, Progress, Select, Textarea, useToast } from '../components/ui'
 import {
   useAddGoalStep,
@@ -23,17 +25,23 @@ import {
   useUpdateMilestone,
   useUpdateTask,
 } from '../lib/api'
-import { CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, clockLabel, titleCase } from '../lib/format'
+import type { DateChangeResult } from '../lib/api'
+import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, clockLabel, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
 
 export function GoalDetail() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const toast = useToast()
   const { data, isLoading } = useGoal(id)
   const updateGoal = useUpdateGoal()
   const deleteGoal = useDeleteGoal()
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  useEffect(() => {
+    if (searchParams.get('edit') === '1') setEditOpen(true)
+  }, [searchParams])
   // A finished goal asks her for proof before the status is written.
   const [proofOpen, setProofOpen] = useState(false)
   const [proof, setProof] = useState('')
@@ -177,6 +185,9 @@ export function GoalDetail() {
               >
                 {goal.status === 'archived' ? 'Restore' : 'Archive'}
               </Button>
+              <Button variant="ghost" size="sm" onClick={() => setEditOpen(true)}>
+                <Pencil className="size-3.5" /> Edit
+              </Button>
               <Button variant="ghost" size="icon-sm" aria-label="Delete goal" onClick={() => setConfirmDelete(true)}>
                 <Trash2 />
               </Button>
@@ -186,8 +197,15 @@ export function GoalDetail() {
           <h1 className="mt-3 text-balance text-[26px] font-semibold leading-tight tracking-[-0.03em]">{goal.title}</h1>
           {goal.description && <p className="mt-2 max-w-[76ch] text-[13.5px] leading-relaxed text-muted">{goal.description}</p>}
 
-          <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-4">
+          <div className="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-6">
             <Meta label="Progress" value={`${goal.progress}%`} />
+            <Meta label="Month" value={(() => {
+              const dates = goal.calendarDates ?? []
+              if (dates.length) return [...new Set(dates.map((day) => MONTHS[Number(day.slice(5, 7)) - 1]))].join(', ')
+              if (goal.targetDate) return MONTHS[Number(goal.targetDate.slice(5, 7)) - 1]
+              return 'Not assigned'
+            })()} />
+            <Meta label="Plan" value={goal.steps.length > 0 || milestones.length > 0 || tasks.length > 0 ? `Yes · ${goal.steps.filter((s) => s.done).length}/${goal.steps.length} steps` : 'No plan yet'} />
             <Meta label="Target" value={goal.targetDate ? dueLabel(goal.targetDate, today) : `This ${goal.horizon}`} />
             <Meta label="Work" value={`${done.length}/${tasks.length} tasks · ${milestones.filter((m) => m.status === 'done').length}/${milestones.length} milestones`} />
             <Meta label="Measure" value={goal.successMetric || 'Not set'} />
@@ -203,9 +221,11 @@ export function GoalDetail() {
 
         <GoalRoadmap goal={goal} />
 
+        <GoalInstructionsCard goalId={goal.id} />
+
         <div className="mt-5 grid gap-4 lg:grid-cols-[1.05fr_1fr]">
-          <Milestones goalId={goal.id} items={milestones} />
-          <Tasks goalId={goal.id} items={open} done={done} milestones={milestones} />
+          <Milestones goalId={goal.id} items={milestones} steps={goal.steps} calendarDates={goal.calendarDates ?? []} />
+          <Tasks goalId={goal.id} items={open} done={done} milestones={milestones} calendarDates={goal.calendarDates ?? []} />
         </div>
       </PageBody>
       <Dialog
@@ -249,6 +269,18 @@ export function GoalDetail() {
           />
         </Field>
       </Dialog>
+      <EditGoalDialog
+        open={editOpen}
+        goal={goal}
+        onClose={() => {
+          setEditOpen(false)
+          if (searchParams.get('edit')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('edit')
+            setSearchParams(next, { replace: true })
+          }
+        }}
+      />
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
@@ -363,11 +395,12 @@ function GoalRoadmap({ goal }: { goal: Goal }) {
                       <div className="min-w-0 flex-1">
                         {editing === step.id ? (
                           <div className="space-y-1.5">
-                            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={120} aria-label="Level title" />
-                            <Input
+                            <Textarea value={editTitle} onChange={(e) => setEditTitle(e.target.value)} maxLength={300} rows={2} aria-label="Level title" />
+                            <Textarea
                               value={editDetail}
                               onChange={(e) => setEditDetail(e.target.value)}
-                              maxLength={400}
+                              maxLength={1000}
+                              rows={3}
                               placeholder="What exactly makes this level done?"
                               aria-label="Level detail"
                             />
@@ -422,11 +455,11 @@ function GoalRoadmap({ goal }: { goal: Goal }) {
           )}
 
           <div className="mt-2 flex items-end gap-1.5">
-            <Input
+            <Textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
-              maxLength={120}
+              maxLength={300}
+              rows={2}
               placeholder="Add your own level…"
               aria-label="New level"
             />
@@ -442,22 +475,38 @@ function GoalRoadmap({ goal }: { goal: Goal }) {
   )
 }
 
-function Milestones({ goalId, items }: { goalId: string; items: Milestone[] }) {
+function Milestones({ goalId, items, steps, calendarDates }: { goalId: string; items: Milestone[]; steps: GoalStep[]; calendarDates: string[] }) {
   const add = useAddMilestone()
   const update = useUpdateMilestone()
   const remove = useDeleteMilestone()
   const toast = useToast()
   const [title, setTitle] = useState('')
+  const [startDate, setStartDate] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [stepPick, setStepPick] = useState('')
+  const assignedMonths = [...new Set(calendarDates.map((day) => MONTHS[Number(day.slice(5, 7)) - 1]))]
+
+  const validateDate = (value: string) => {
+    if (!value || assignedMonths.length === 0) return true
+    const month = MONTHS[Number(value.slice(5, 7)) - 1]
+    if (!assignedMonths.includes(month)) {
+      toast(`Pick a date in: ${assignedMonths.join(', ')}`, 'danger')
+      return false
+    }
+    return true
+  }
 
   const submit = () => {
     if (!title.trim()) return
+    if (!validateDate(startDate) || !validateDate(dueDate)) return
     add.mutate(
-      { goalId, title, dueDate: dueDate || null },
+      { goalId, title, startDate: startDate || null, dueDate: dueDate || null },
       {
         onSuccess: () => {
           setTitle('')
+          setStartDate('')
           setDueDate('')
+          setStepPick('')
         },
         onError: () => toast('Could not add the milestone', 'danger'),
       },
@@ -488,7 +537,7 @@ function Milestones({ goalId, items }: { goalId: string; items: Milestone[] }) {
             <div className="min-w-0 flex-1">
               <p className={cx('text-[13px] font-medium leading-snug', milestone.status === 'done' && 'text-faint line-through')}>{milestone.title}</p>
               {milestone.detail && <p className="mt-0.5 text-[12px] leading-snug text-muted">{milestone.detail}</p>}
-              <p className="mt-0.5 text-[11px] text-faint">{milestone.dueDate ? shortDate(milestone.dueDate) : 'No date'}</p>
+              <p className="mt-0.5 text-[11px] text-faint">{milestone.startDate || milestone.dueDate ? `${milestone.startDate ? shortDate(milestone.startDate) : 'Start?'} → ${milestone.dueDate ? shortDate(milestone.dueDate) : 'End?'}` : 'No dates'}</p>
             </div>
             <Button
               variant="ghost"
@@ -503,19 +552,44 @@ function Milestones({ goalId, items }: { goalId: string; items: Milestone[] }) {
         ))}
       </ul>
       <div className="mt-3 space-y-2">
+        {steps.length > 0 && (
+          <Select
+            aria-label="Roadmap step"
+            value={stepPick}
+            onChange={(e) => {
+              const stepId = e.target.value
+              setStepPick(stepId)
+              const step = steps.find((s) => s.id === stepId)
+              if (step) setTitle(step.title)
+            }}
+          >
+            <option value="">Pick a roadmap step (optional)</option>
+            {steps.map((step, index) => (
+              <option key={step.id} value={step.id}>
+                Level {index + 1}: {step.title}
+              </option>
+            ))}
+          </Select>
+        )}
         <div className="flex gap-2">
           <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Next checkpoint" maxLength={160} onKeyDown={(e) => e.key === 'Enter' && submit()} />
           <Button size="icon" aria-label="Add milestone" disabled={!title.trim()} loading={add.isPending} onClick={submit}>
             <Plus />
           </Button>
         </div>
-        <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Milestone date" />
+        <div className="grid grid-cols-2 gap-2">
+          <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Milestone start date" />
+          <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Milestone end date" />
+        </div>
+        {assignedMonths.length > 0 && (
+          <p className="text-[11px] text-faint">Allowed months: {assignedMonths.join(', ')}</p>
+        )}
       </div>
     </section>
   )
 }
 
-function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Task[]; done: Task[]; milestones: Milestone[] }) {
+function Tasks({ goalId, items, done, milestones, calendarDates }: { goalId: string; items: Task[]; done: Task[]; milestones: Milestone[]; calendarDates: string[] }) {
   const add = useCreateTask()
   const update = useUpdateTask()
   const remove = useDeleteTask()
@@ -524,9 +598,17 @@ function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Tas
   const [dueDate, setDueDate] = useState(todayKey())
   const [startTime, setStartTime] = useState('')
   const [milestoneId, setMilestoneId] = useState('')
+  const assignedMonths = [...new Set(calendarDates.map((day) => MONTHS[Number(day.slice(5, 7)) - 1]))]
 
   const submit = () => {
     if (!title.trim()) return
+    if (dueDate && assignedMonths.length > 0) {
+      const month = MONTHS[Number(dueDate.slice(5, 7)) - 1]
+      if (!assignedMonths.includes(month)) {
+        toast(`Pick a date in: ${assignedMonths.join(', ')}`, 'danger')
+        return
+      }
+    }
     add.mutate(
       { goalId, title, dueDate: dueDate || null, startTime: startTime || null, milestoneId: milestoneId || null },
       {
@@ -588,6 +670,9 @@ function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Tas
           <Input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} aria-label="Task date" />
           <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} aria-label="Fixed start time" />
         </div>
+        {assignedMonths.length > 0 && (
+          <p className="text-[11px] text-faint">Allowed months: {assignedMonths.join(', ')}</p>
+        )}
         <div>
           <Select value={milestoneId} onChange={(e) => setMilestoneId(e.target.value)} aria-label="Milestone">
             <option value="">No milestone</option>
@@ -600,6 +685,179 @@ function Tasks({ goalId, items, done, milestones }: { goalId: string; items: Tas
         </div>
       </div>
     </section>
+  )
+}
+
+function EditGoalDialog({
+  open,
+  goal,
+  onClose,
+}: {
+  open: boolean
+  goal: Goal
+  onClose: () => void
+}) {
+  const update = useUpdateGoal()
+  const toast = useToast()
+  const [title, setTitle] = useState(goal.title)
+  const [description, setDescription] = useState(goal.description)
+  const [category, setCategory] = useState<string>(goal.category)
+  const [phase, setPhase] = useState<PhaseKey | ''>(goal.phase)
+  const [priority, setPriority] = useState<string>(goal.priority)
+  const [horizon, setHorizon] = useState<string>(goal.horizon)
+  const [targetDate, setTargetDate] = useState(goal.targetDate ?? '')
+  const [successMetric, setSuccessMetric] = useState(goal.successMetric)
+  const [step, setStep] = useState<'details' | 'reason'>('details')
+  const [reason, setReason] = useState('')
+  const [dateResult, setDateResult] = useState<DateChangeResult | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setTitle(goal.title)
+    setDescription(goal.description)
+    setCategory(goal.category)
+    setPhase(goal.phase)
+    setPriority(goal.priority)
+    setHorizon(goal.horizon)
+    setTargetDate(goal.targetDate ?? '')
+    setSuccessMetric(goal.successMetric)
+    setStep('details')
+    setReason('')
+  }, [open, goal])
+
+  const nextDate = targetDate || null
+  const dateChanged = nextDate !== (goal.targetDate ?? null)
+
+  const submit = () => {
+    if (!title.trim()) return
+    if (dateChanged && step === 'details') {
+      setStep('reason')
+      return
+    }
+    update.mutate(
+      {
+        id: goal.id,
+        patch: {
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          phase: phase || undefined,
+          priority,
+          horizon,
+          targetDate: nextDate,
+          successMetric: successMetric.trim(),
+          dateChangeReason: dateChanged ? reason.trim() : undefined,
+        },
+      },
+      {
+        onSuccess: (data) => {
+          toast('Goal updated')
+          if (data.dateChange) setDateResult(data.dateChange)
+          onClose()
+        },
+        onError: (error) => toast(error instanceof Error ? error.message : 'Could not update the goal', 'danger'),
+      },
+    )
+  }
+
+  return (
+    <>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={step === 'reason' ? 'Why change the date?' : 'Edit goal'}
+      description={
+        step === 'reason'
+          ? 'The target date is moving. Tell me why. Any reason is accepted.'
+          : "Change the goal's details. Progress, milestones and tasks stay as they are."
+      }
+      width={520}
+      footer={
+        step === 'reason' ? (
+          <>
+            <Button onClick={() => setStep('details')} disabled={update.isPending}>
+              Back
+            </Button>
+            <Button variant="primary" loading={update.isPending} disabled={!reason.trim()} onClick={submit}>
+              Save changes
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button onClick={onClose}>Cancel</Button>
+            <Button variant="primary" loading={update.isPending} disabled={!title.trim()} onClick={submit}>
+              Save changes
+            </Button>
+          </>
+        )
+      }
+    >
+      {step === 'reason' ? (
+        <ReasonFields
+          reason={reason}
+          onChange={setReason}
+          fromDate={goal.targetDate ?? null}
+          toDate={nextDate}
+          goalTitle={goal.title}
+        />
+      ) : (
+      <div className="space-y-3.5">
+        <Field label="What do you want to reach?">
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} autoFocus />
+        </Field>
+        <Field label="Why, and what does done look like?">
+          <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={1_500} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Category">
+            <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+              {CATEGORIES.map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Phase">
+            <Select value={phase} onChange={(e) => setPhase(phaseOrEmpty(e.target.value))}>
+              <option value="">Auto</option>
+              {PHASE_KEYS.map((option) => (
+                <option key={option} value={option}>
+                  {PHASE_META[option].label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Priority">
+            <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
+              {['low', 'medium', 'high', 'critical'].map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Horizon">
+            <Select value={horizon} onChange={(e) => setHorizon(e.target.value)}>
+              {['week', 'month', 'quarter', 'year'].map((option) => (
+                <option key={option} value={option}>
+                  {titleCase(option)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Target date">
+            <Input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="How will you know it worked?">
+          <Input value={successMetric} onChange={(e) => setSuccessMetric(e.target.value)} maxLength={240} />
+        </Field>
+      </div>
+      )}
+    </Dialog>
+    <DateChangeResultDialog result={dateResult} goalTitle={goal.title} onClose={() => setDateResult(null)} />
+    </>
   )
 }
 

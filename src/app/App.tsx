@@ -3,21 +3,21 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { Shell } from './components/Shell'
 import { ToastProvider } from './components/ui'
+import { AasanPage } from './pages/Aasan'
+import { Suspense, lazy } from 'react'
+const HubPage = lazy(() => import('./pages/Hub').then((m) => ({ default: m.HubPage })))
 import { Coach } from './pages/Coach'
 import { Goals } from './pages/Goals'
 import { GoalDetail } from './pages/GoalDetail'
-import { TimelinePage } from './pages/Timeline'
 import { CalendarPage } from './pages/Calendar'
 import { Habits } from './pages/Habits'
-import { TodayPage } from './pages/Today'
-import { Insights } from './pages/Insights'
+import { RoutinePage } from './pages/Routine'
 import { MemoryPage } from './pages/Memory'
-import { PlanPage } from './pages/Plan'
-import { SelfAnalysisPage } from './pages/SelfAnalysis'
-import { SkillsPage } from './pages/Skills'
-import { AdvancedPage } from './pages/Advanced'
+import { GrowPage } from './pages/Grow'
 import { RadarPage } from './pages/Radar'
 import { Settings } from './pages/Settings'
+import { SheetsPage } from './pages/Sheets'
+import { PaintPage } from './pages/Paint'
 
 const client = new QueryClient({
   defaultOptions: {
@@ -34,20 +34,27 @@ export function App() {
         <BrowserRouter>
           <Routes>
             <Route element={<Shell />}>
-              <Route index element={<Coach />} />
+              <Route index element={<AasanPage />} />
+              <Route path="coach" element={<Coach />} />
+              <Route path="aasan" element={<Navigate to="/" replace />} />
               <Route path="goals" element={<Goals />} />
-              <Route path="today" element={<TodayPage />} />
               <Route path="goals/:id" element={<GoalDetail />} />
-              <Route path="timeline" element={<TimelinePage />} />
+              <Route path="timeline" element={<Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><HubPage /></Suspense>} />
               <Route path="calendar" element={<CalendarPage />} />
-              <Route path="plan" element={<PlanPage />} />
               <Route path="habits" element={<Habits />} />
-              <Route path="insights" element={<Insights />} />
-              <Route path="advanced" element={<AdvancedPage />} />
+              <Route path="routine" element={<RoutinePage />} />
+              <Route path="health" element={<Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><HubPage /></Suspense>} />
+              <Route path="cycle" element={<Navigate to="/health" replace />} />
+              <Route path="trackers" element={<Navigate to="/timeline" replace />} />
+              <Route path="money" element={<Suspense fallback={<div className="p-6 text-muted">Loading…</div>}><HubPage /></Suspense>} />
+              <Route path="insights" element={<Navigate to="/timeline" replace />} />
+              <Route path="advanced" element={<GrowPage />} />
+              <Route path="analysis" element={<GrowPage />} />
+              <Route path="skills" element={<GrowPage />} />
               <Route path="radar" element={<RadarPage />} />
               <Route path="memory" element={<MemoryPage />} />
-              <Route path="analysis" element={<SelfAnalysisPage />} />
-              <Route path="skills" element={<SkillsPage />} />
+              <Route path="sheets" element={<SheetsPage />} />
+              <Route path="paint" element={<PaintPage />} />
               <Route path="settings" element={<Settings />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,13 +1,13 @@
-import { CalendarCheck, MessageSquare, Repeat, Settings as SettingsIcon, Target } from 'lucide-react'
+import { Compass, HeartPulse, Repeat, Settings as SettingsIcon, Target } from 'lucide-react'
 import { NavLink } from 'react-router'
 
 import { cx } from '../lib/cx'
 
 const TABS = [
-  { to: '/', label: 'Coach', icon: MessageSquare, end: true },
+  { to: '/', label: 'Aasan', icon: Compass, end: true },
   { to: '/goals', label: 'Goals', icon: Target },
-  { to: '/today', label: 'Today', icon: CalendarCheck },
   { to: '/habits', label: 'Habits', icon: Repeat },
+  { to: '/health', label: 'Health', icon: HeartPulse },
   { to: '/settings', label: 'Settings', icon: SettingsIcon },
 ]
 
