@@ -28,7 +28,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
       window.location.reload()
     })
     navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
+      .register(`${import.meta.env.BASE_URL}sw.js`, { updateViaCache: 'none' })
       .then((registration) => {
         const check = () => void registration.update().catch(() => undefined)
         check()
