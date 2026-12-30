@@ -4,7 +4,7 @@
 import { Hono } from 'hono'
 
 import { isDateKey, todayKey } from '../../shared/dates'
-import type { EnergyEntry, LoanEntry, MoneyEntry, TimeEntry, TrackerBoard } from '../../shared/types'
+import type { EnergyEntry, ExpenseItem, LoanEntry, MoneyEntry, TimeEntry, TrackerBoard } from '../../shared/types'
 import { privateJson } from '../auth'
 import { id as newId, now } from '../db'
 import type { AppContext } from '../env'
@@ -20,7 +20,7 @@ type LoanRow = { id: string; day: string; direction: string; person: string; amo
 
 export async function readTrackerBoard(db: D1Database, owner: string): Promise<TrackerBoard> {
   const today = todayKey()
-  const [energyRows, moneyRows, timeRows, loanRows, fixedRow] = await Promise.all([
+  const [energyRows, moneyRows, timeRows, loanRows, expenseRows, fixedRow] = await Promise.all([
     db
       .prepare(`SELECT day, level, note FROM energy_logs WHERE owner_sub = ? ORDER BY day DESC LIMIT 30`)
       .bind(owner)
@@ -37,6 +37,10 @@ export async function readTrackerBoard(db: D1Database, owner: string): Promise<T
       .prepare(`SELECT id, day, direction, person, amount, note, status, created_at FROM loan_logs WHERE owner_sub = ? ORDER BY day DESC, created_at DESC LIMIT 100`)
       .bind(owner)
       .all<LoanRow>(),
+    db
+      .prepare(`SELECT id, kind, name, amount, bought, created_at FROM expense_items WHERE owner_sub = ? ORDER BY created_at DESC LIMIT 300`)
+      .bind(owner)
+      .all<{ id: string; kind: string; name: string; amount: number | null; bought: number; created_at: number }>(),
     db.prepare(`SELECT amount FROM money_fixed WHERE owner_sub = ?`).bind(owner).first<{ amount: number }>(),
   ])
   const energy: EnergyEntry[] = (energyRows.results ?? []).map((row) => ({
@@ -71,8 +75,16 @@ export async function readTrackerBoard(db: D1Database, owner: string): Promise<T
     status: row.status === 'paid' ? 'paid' : 'open',
     createdAt: Number(row.created_at),
   }))
+  const expenses: ExpenseItem[] = (expenseRows.results ?? []).map((row) => ({
+    id: row.id,
+    kind: row.kind === '1y' ? '1y' : '1m',
+    name: row.name ?? '',
+    ...(row.amount === null || row.amount === undefined ? {} : { amount: Number(row.amount) }),
+    bought: Boolean(row.bought),
+    createdAt: Number(row.created_at),
+  }))
   const fixedIncome = Math.max(0, Number(fixedRow?.amount ?? 0))
-  return { today, energy, money, fixedIncome, time, loans }
+  return { today, energy, money, fixedIncome, time, loans, expenses }
 }
 
 trackers.get('/', async (c) => privateJson(c, await readTrackerBoard(c.get('db'), c.get('user').sub)))
@@ -170,6 +182,44 @@ trackers.delete('/money', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   await db.prepare(`DELETE FROM money_logs WHERE owner_sub = ?`).bind(owner).run()
+  return privateJson(c, await readTrackerBoard(db, owner))
+})
+
+// --- Expenses lists: 1m (monthly, repeats) and 1y (yearly, added once) -------
+
+trackers.post('/expense', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const kind = input.kind === '1y' ? '1y' : '1m'
+  const name = text(input.name, 80)
+  if (!name) return c.json({ error: 'name', message: 'Kharchay ka naam likhein.' }, 400)
+  const raw = typeof input.amount === 'number' ? input.amount : Number(String(input.amount ?? '').replace(/,/g, ''))
+  const amount = Number.isFinite(raw) && raw > 0 ? Math.round(Math.min(raw, 1_000_000_000) * 100) / 100 : null
+  await db
+    .prepare(`INSERT INTO expense_items (id, owner_sub, kind, name, amount, bought, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)`)
+    .bind(newId(), owner, kind, name, amount, now())
+    .run()
+  return privateJson(c, await readTrackerBoard(db, owner))
+})
+
+trackers.patch('/expense/:id', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const id = text(c.req.param('id'), 80)
+  if (!id) return c.json({ error: 'id', message: 'Item not found.' }, 400)
+  const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
+  const bought = input.bought === true || input.bought === 1 || input.bought === '1' ? 1 : 0
+  await db.prepare(`UPDATE expense_items SET bought = ? WHERE owner_sub = ? AND id = ?`).bind(bought, owner, id).run()
+  return privateJson(c, await readTrackerBoard(db, owner))
+})
+
+trackers.delete('/expense/:id', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const id = text(c.req.param('id'), 80)
+  if (!id) return c.json({ error: 'id', message: 'Item not found.' }, 400)
+  await db.prepare(`DELETE FROM expense_items WHERE owner_sub = ? AND id = ?`).bind(owner, id).run()
   return privateJson(c, await readTrackerBoard(db, owner))
 })
 

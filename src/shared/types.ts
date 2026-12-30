@@ -74,6 +74,17 @@ export interface TimeEntry {
   createdAt: number
 }
 
+/** One item on the Expenses list: 1m repeats each month, 1y is added once a year. */
+export interface ExpenseItem {
+  id: string
+  kind: '1m' | '1y'
+  name: string
+  amount?: number
+  /** Only used for 1y items: ticked when bought. */
+  bought: boolean
+  createdAt: number
+}
+
 /** Everything the tracker page shows. */
 export interface TrackerBoard {
   today: string
@@ -87,6 +98,8 @@ export interface TrackerBoard {
   time: TimeEntry[]
   /** The last 100 loan entries, newest first. */
   loans: LoanEntry[]
+  /** Expenses lists: monthly (1m) and yearly (1y) items, newest first. */
+  expenses: ExpenseItem[]
 }
 
 // --- Cycle and mood tracker -------------------------------------------------

@@ -518,6 +518,32 @@ export function useClearLoan() {
   })
 }
 
+export function useAddExpense() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { kind: '1m' | '1y'; name: string; amount?: number }) =>
+      api<TrackerBoard>('/trackers/expense', { method: 'POST', json: input }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useToggleExpenseBought() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, bought }: { id: string; bought: boolean }) =>
+      api<TrackerBoard>(`/trackers/expense/${id}`, { method: 'PATCH', json: { bought } }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
+export function useDeleteExpense() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<TrackerBoard>(`/trackers/expense/${id}`, { method: 'DELETE' }),
+    onSuccess: (data) => client.setQueryData(['trackers'], data),
+  })
+}
+
 // --- Goals ----------------------------------------------------------------
 
 export type GoalInput = {

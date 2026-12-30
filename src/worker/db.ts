@@ -442,6 +442,17 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS goal_date_changes_owner ON goal_date_changes(owner_sub, goal_id, created_at DESC)`,
+  // Expenses lists: 1m items stay every month, 1y items are added once a year.
+  `CREATE TABLE IF NOT EXISTS expense_items (
+    id TEXT PRIMARY KEY,
+    owner_sub TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '1m',
+    name TEXT NOT NULL DEFAULT '',
+    amount REAL,
+    bought INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS expense_items_owner ON expense_items(owner_sub, created_at DESC)`,
 ]
 
 /**

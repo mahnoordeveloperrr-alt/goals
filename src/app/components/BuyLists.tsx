@@ -2,6 +2,7 @@ import { CalendarDays, Check, Plus, ShoppingBag, Trash2, Wallet } from 'lucide-r
 import { useState } from 'react'
 
 import { Button, Card, Field, Input, Select, useToast } from './ui'
+import { useAddExpense, useDeleteExpense, useToggleExpenseBought, useTrackers } from '../lib/api'
 import {
   addMonthlyItem,
   addYearItem,
@@ -28,31 +29,71 @@ function parseAmount(raw: string): number | undefined {
  * Expenses list in two parts: 1m (monthly, repeats by itself) and 1y (yearly,
  * added one time only). One add form with a 1m / 1y dropdown sends each entry
  * to the right part.
+ *
+ * On the live app the lists are saved on the server, so a refresh never loses
+ * them. Without a server (static hosting) they fall back to this browser.
  */
 export function BuyLists() {
   const toast = useToast()
-  const [yearItems, setYearItems] = useState<YearItem[]>(() => loadYearItems())
-  const [monthlyItems, setMonthlyItems] = useState<MonthlyItem[]>(() => loadMonthlyItems())
+  const { data: board } = useTrackers()
+  const addExpense = useAddExpense()
+  const toggleBought = useToggleExpenseBought()
+  const deleteExpense = useDeleteExpense()
+  const [localYear, setLocalYear] = useState<YearItem[]>(() => loadYearItems())
+  const [localMonthly, setLocalMonthly] = useState<MonthlyItem[]>(() => loadMonthlyItems())
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
   const [scope, setScope] = useState<'1m' | '1y'>('1m')
   const year = new Date().getFullYear()
+
+  const online = board !== undefined
+  const server = board?.expenses ?? []
+
+  const monthlyItems: MonthlyItem[] = online
+    ? server.filter((item) => item.kind === '1m').map((item) => ({ id: item.id, name: item.name, amount: item.amount }))
+    : localMonthly
+  const yearItems: YearItem[] = online
+    ? server.filter((item) => item.kind === '1y').map((item) => ({ id: item.id, name: item.name, price: item.amount, bought: item.bought }))
+    : localYear
+
+  const failed = () => toast('Save nahi hua. Dobara try karein.', 'danger')
 
   const handleAdd = () => {
     if (name.trim() === '') {
       toast('Pehle kharchay ka naam likhein', 'danger')
       return
     }
+    const clean = name.trim()
     const value = parseAmount(amount)
-    if (scope === '1y') {
-      setYearItems(addYearItem(loadYearItems(), name.trim(), value))
+    if (online) {
+      addExpense.mutate({ kind: scope, name: clean, amount: value }, { onError: failed })
+      toast(scope === '1y' ? 'Saal ki list mein add ho gaya' : 'Har mahine khud add hoga')
+    } else if (scope === '1y') {
+      setLocalYear(addYearItem(loadYearItems(), clean, value))
       toast('Saal ki list mein add ho gaya')
     } else {
-      setMonthlyItems(addMonthlyItem(loadMonthlyItems(), name.trim(), value))
+      setLocalMonthly(addMonthlyItem(loadMonthlyItems(), clean, value))
       toast('Har mahine khud add hoga')
     }
     setName('')
     setAmount('')
+  }
+
+  const handleToggle = (item: YearItem) => {
+    if (online) toggleBought.mutate({ id: item.id, bought: !item.bought }, { onError: failed })
+    else setLocalYear(toggleYearBought(loadYearItems(), item.id))
+  }
+
+  const handleRemoveMonthly = (item: MonthlyItem) => {
+    if (online) deleteExpense.mutate(item.id, { onError: failed })
+    else setLocalMonthly(removeMonthlyItem(loadMonthlyItems(), item.id))
+    toast('Kharcha hata diya. Ab ye add nahi hoga')
+  }
+
+  const handleRemoveYear = (item: YearItem) => {
+    if (online) deleteExpense.mutate(item.id, { onError: failed })
+    else setLocalYear(removeYearItem(loadYearItems(), item.id))
+    toast('Item hata diya')
   }
 
   const monthlyTotal = monthlyItems.reduce((sum, item) => sum + (item.amount ?? 0), 0)
@@ -140,10 +181,7 @@ export function BuyLists() {
                     <button
                       type="button"
                       aria-label={`Remove ${item.name}`}
-                      onClick={() => {
-                        setMonthlyItems(removeMonthlyItem(loadMonthlyItems(), item.id))
-                        toast('Kharcha hata diya. Ab ye add nahi hoga')
-                      }}
+                      onClick={() => handleRemoveMonthly(item)}
                       className="shrink-0 text-faint transition-colors hover:text-danger"
                     >
                       <Trash2 className="size-3.5" />
@@ -180,7 +218,7 @@ export function BuyLists() {
                     <button
                       type="button"
                       aria-label={item.bought ? `Mark ${item.name} as not bought` : `Mark ${item.name} as bought`}
-                      onClick={() => setYearItems(toggleYearBought(loadYearItems(), item.id))}
+                      onClick={() => handleToggle(item)}
                       className="grid size-5 shrink-0 place-items-center rounded-md border transition-colors"
                       style={
                         item.bought
@@ -197,10 +235,7 @@ export function BuyLists() {
                     <button
                       type="button"
                       aria-label={`Remove ${item.name}`}
-                      onClick={() => {
-                        setYearItems(removeYearItem(loadYearItems(), item.id))
-                        toast('Item hata diya')
-                      }}
+                      onClick={() => handleRemoveYear(item)}
                       className="shrink-0 text-faint transition-colors hover:text-danger"
                     >
                       <Trash2 className="size-3.5" />
