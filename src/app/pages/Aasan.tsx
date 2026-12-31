@@ -3,7 +3,7 @@
 // aligned and uses the full page width: tasks on the left, habits on the right.
 
 import { ArrowRight, Check, Flame, Footprints, GlassWater, Moon, Play, Plus, Sparkles, Sunrise, Target, Zap } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { MONTHS_SHORT, WEEKDAYS, addDays, parseDay, todayKey, weekdayOf } from '../../shared/dates'
@@ -1042,19 +1042,31 @@ export function AasanPage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {taskRows.map(({ task, day, number }) => {
+                    {taskRows.map(({ task, day, number }, index) => {
+                      const prevDay = index > 0 ? taskRows[index - 1].day : null
                       const goal = goals.find((entry) => entry.id === task.goalId)
                       const milestone = task.milestoneId ? milestones.find((entry) => entry.id === task.milestoneId) : undefined
                       const highlight = started && task.id === firstTodayId
+                      const isFirstToday = day === today && prevDay !== today
+                      const isLastToday = day === today && taskRows[index + 1]?.day !== today
                       return (
+                        <Fragment key={task.id}>
+                        {isFirstToday && (
+                          <div className="flex items-center gap-2" role="separator" aria-label="Today's tasks start">
+                            <span className="h-0.5 flex-1 rounded-full bg-[#f72585]" />
+                            <span className="shrink-0 rounded-full bg-[#f72585] px-2.5 py-0.5 text-[10.5px] font-bold text-black">Today starts</span>
+                            <span className="h-0.5 flex-1 rounded-full bg-[#f72585]" />
+                          </div>
+                        )}
                         <div
-                          key={task.id}
                           ref={task.id === firstTodayId ? firstTaskRef : undefined}
                           className={cx(
                             'relative flex items-start gap-3 overflow-hidden rounded-card border bg-surface py-3 pl-4 pr-3.5 shadow-card transition-all',
                             highlight
                               ? 'border-[#f72585] shadow-[0_0_0_3px_rgb(247_37_133/0.18)]'
-                              : 'border-line hover:border-line-strong',
+                              : day === today
+                                ? 'border-[#f72585]/50 hover:border-[#f72585]'
+                                : 'border-line hover:border-line-strong',
                           )}
                         >
                           <span
@@ -1124,6 +1136,14 @@ export function AasanPage() {
                             </span>
                           )}
                         </div>
+                        {isLastToday && (
+                          <div className="flex items-center gap-2" role="separator" aria-label="Today's tasks end">
+                            <span className="h-0.5 flex-1 rounded-full bg-[#f72585]" />
+                            <span className="shrink-0 rounded-full bg-[#f72585] px-2.5 py-0.5 text-[10.5px] font-bold text-black">Today ends</span>
+                            <span className="h-0.5 flex-1 rounded-full bg-[#f72585]" />
+                          </div>
+                        )}
+                        </Fragment>
                       )
                     })}
                   </div>
