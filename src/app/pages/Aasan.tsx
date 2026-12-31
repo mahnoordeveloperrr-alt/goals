@@ -195,6 +195,7 @@ export function AasanPage() {
     task: Task
     day: string
     number: number
+    goalId: string | null
     goalTitle: string | null
     milestoneTitle: string | null
     milestoneDetail: string
@@ -1188,6 +1189,7 @@ export function AasanPage() {
                                 task,
                                 day,
                                 number,
+                                goalId: task.goalId ?? null,
                                 goalTitle: goal?.title ?? null,
                                 milestoneTitle: milestone?.title ?? null,
                                 milestoneDetail: milestone?.detail ?? '',
@@ -1371,9 +1373,20 @@ export function AasanPage() {
           title={openTask ? `Task - ${String(openTask.number).padStart(2, '0')} [${taskDateLabel(openTask.day)}]` : 'Task'}
           description={openTask?.task.title}
           footer={
-            <Button variant="secondary" onClick={() => setOpenTask(null)}>
-              Close
-            </Button>
+            <>
+              {openTask?.goalId && (
+                <Link
+                  to={`/goals/${openTask.goalId}`}
+                  onClick={() => setOpenTask(null)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-control bg-[#f72585] px-4 text-[13.5px] font-semibold text-black transition-opacity hover:opacity-90"
+                >
+                  Open goal page <ArrowRight className="size-4" />
+                </Link>
+              )}
+              <Button variant="secondary" onClick={() => setOpenTask(null)}>
+                Close
+              </Button>
+            </>
           }
         >
           {openTask && (
