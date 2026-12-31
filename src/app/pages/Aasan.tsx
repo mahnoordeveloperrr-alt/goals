@@ -218,8 +218,16 @@ export function AasanPage() {
   // starts again at Task - 01, so the list runs on to the next days.
   // Inside one day: fresh = hard work first, tired = light work first,
   // then priority breaks the tie.
+  // Grooming is tracked with habits only, so its tasks stay off Aasan.
+  const groomingGoalIds = useMemo(
+    () => new Set((overview.data?.goals ?? []).filter((goal) => /^grooming$/i.test(goal.title.trim())).map((goal) => goal.id)),
+    [overview.data],
+  )
+
   const taskRows = useMemo(() => {
-    const list = (timeline.data?.tasks ?? []).filter((task) => task.status !== 'done' && task.dueDate)
+    const list = (timeline.data?.tasks ?? []).filter(
+      (task) => task.status !== 'done' && task.dueDate && !(task.goalId && groomingGoalIds.has(task.goalId)),
+    )
     list.sort((a, b) => {
       const da = a.dueDate ?? '9999-12-31'
       const db = b.dueDate ?? '9999-12-31'
@@ -241,7 +249,7 @@ export function AasanPage() {
       counts[day] = (counts[day] ?? 0) + 1
       return { task, day, number: counts[day] }
     })
-  }, [timeline.data, energy])
+  }, [timeline.data, energy, groomingGoalIds])
   const todayRows = useMemo(() => taskRows.filter((row) => row.day === today), [taskRows, today])
   const firstTodayId = todayRows[0]?.task.id ?? null
   const taskDateLabel = (key: string) => {
