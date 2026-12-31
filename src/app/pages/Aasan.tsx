@@ -262,6 +262,11 @@ export function AasanPage() {
       return { task, day, number: counts[day] }
     })
   }, [timeline.data, energy, groomingGoalIds])
+  // Show only a few tasks at a time. When one is marked done it leaves the list
+  // and the next task moves up.
+  const TASK_PAGE = 10
+  const [visibleTasks, setVisibleTasks] = useState(TASK_PAGE)
+  const visibleRows = taskRows.slice(0, visibleTasks)
   const todayRows = useMemo(() => taskRows.filter((row) => row.day === today), [taskRows, today])
   const firstTodayId = todayRows[0]?.task.id ?? null
   const taskDateLabel = (key: string) => {
@@ -1124,13 +1129,13 @@ export function AasanPage() {
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {taskRows.map(({ task, day, number }, index) => {
-                      const prevDay = index > 0 ? taskRows[index - 1].day : null
+                    {visibleRows.map(({ task, day, number }, index) => {
+                      const prevDay = index > 0 ? visibleRows[index - 1].day : null
                       const goal = goals.find((entry) => entry.id === task.goalId)
                       const milestone = task.milestoneId ? milestones.find((entry) => entry.id === task.milestoneId) : undefined
                       const highlight = started && task.id === firstTodayId
                       const isFirstToday = day === today && prevDay !== today
-                      const isLastToday = day === today && taskRows[index + 1]?.day !== today
+                      const isLastToday = day === today && visibleRows[index + 1]?.day !== today
                       return (
                         <Fragment key={task.id}>
                         {isFirstToday && (
@@ -1229,6 +1234,16 @@ export function AasanPage() {
                       )
                     })}
                   </div>
+                )}
+                {taskRows.length > visibleRows.length && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-2 w-full"
+                    onClick={() => setVisibleTasks((count) => count + TASK_PAGE)}
+                  >
+                    Show {Math.min(TASK_PAGE, taskRows.length - visibleRows.length)} more tasks ({taskRows.length - visibleRows.length} left)
+                  </Button>
                 )}
                 <form
                   onSubmit={(e) => {
