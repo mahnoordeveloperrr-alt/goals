@@ -19,10 +19,16 @@ type Row = Record<string, unknown>
 
 const PARTS: readonly GirlPart[] = ['want', 'missing', 'mistake', 'problem']
 
-/** A picture link she pasted, as a safe absolute URL; empty when it is not one. */
+/**
+ * A picture link she pasted, as a safe absolute URL, or a small picture uploaded
+ * from her device as a data URL; empty when it is not one.
+ */
 function imageLink(value: unknown): string {
-  const raw = text(value, 600).trim()
+  const raw = typeof value === 'string' ? value.trim() : ''
   if (!raw) return ''
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(raw)) {
+    return raw.length <= 1_200_000 ? raw : ''
+  }
   try {
     const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return ''
@@ -120,7 +126,7 @@ girl.post('/mood', async (c) => {
   const owner = c.get('user').sub
   const input = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>)
   const url = imageLink(input.url)
-  if (!url) return c.json({ error: 'url', message: 'Paste a picture link that starts with http.' }, 400)
+  if (!url) return c.json({ error: 'url', message: 'Paste a picture link that starts with http, or pick a picture from your gallery.' }, 400)
   const count = await db.prepare(`SELECT COUNT(*) AS n FROM mood_pins WHERE owner_sub = ?`).bind(owner).first<{ n: number }>()
   if (Number(count?.n ?? 0) >= 60) return c.json({ error: 'full', message: 'The mood board is full. Remove a picture to add another.' }, 400)
   await db

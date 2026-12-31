@@ -490,6 +490,9 @@ function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
 }) {
   const [url, setUrl] = useState('')
   const [caption, setCaption] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const submit = () => {
     const link = url.trim()
@@ -499,12 +502,56 @@ function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
     setCaption('')
   }
 
+  // Resize the picked picture in the browser, so it saves small and stays sharp.
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      setUploadError('Pick an image file from your gallery.')
+      return
+    }
+    setUploadError(null)
+    setUploading(true)
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file)
+        const img = new Image()
+        img.onload = () => {
+          URL.revokeObjectURL(objectUrl)
+          const max = 1000
+          const scale = Math.min(1, max / Math.max(img.width, img.height))
+          const canvas = document.createElement('canvas')
+          canvas.width = Math.max(1, Math.round(img.width * scale))
+          canvas.height = Math.max(1, Math.round(img.height * scale))
+          const ctx = canvas.getContext('2d')
+          if (!ctx) {
+            reject(new Error('Could not read that picture.'))
+            return
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+          resolve(canvas.toDataURL('image/jpeg', 0.78))
+        }
+        img.onerror = () => {
+          URL.revokeObjectURL(objectUrl)
+          reject(new Error('Could not read that picture.'))
+        }
+        img.src = objectUrl
+      })
+      onAdd({ url: dataUrl, caption: caption.trim() })
+      setCaption('')
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Could not read that picture.')
+    } finally {
+      setUploading(false)
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
   return (
     <Card className="p-4">
       <h2 className="flex items-center gap-2 text-[13.5px] font-semibold">
         <ImagePlus className="size-4 text-accent" /> Mood board
       </h2>
-      <p className="mt-1 text-[11.5px] text-faint">Pictures of the girl you are becoming. Paste a link to a photo and it stays here.</p>
+      <p className="mt-1 text-[11.5px] text-faint">Pictures of the girl you are becoming. Paste a link or upload a picture from your gallery and it stays here.</p>
 
       <div className="mt-3 grid gap-2 sm:grid-cols-[1.4fr_1fr_auto] sm:items-end">
         <Field label="Picture link">
@@ -513,12 +560,25 @@ function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
         <Field label="Caption (optional)">
           <Input value={caption} onChange={(e) => setCaption(e.target.value)} maxLength={120} placeholder="how she sits, how she works" />
         </Field>
-        <Button onClick={submit} disabled={!url.trim()} loading={adding}>
-          <Plus /> Pin
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={submit} disabled={!url.trim() || uploading} loading={adding}>
+            <Plus /> Pin
+          </Button>
+          <Button type="button" variant="secondary" disabled={uploading || adding} loading={uploading} onClick={() => fileRef.current?.click()}>
+            <ImagePlus /> Upload
+          </Button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            aria-label="Upload a picture from your gallery"
+            onChange={(e) => void pickFile(e.target.files?.[0])}
+          />
+        </div>
       </div>
 
-      {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
+      {(error || uploadError) && <p className="mt-2 text-[12px] text-danger">{uploadError ?? error}</p>}
 
       {pins.length ? (
         <div className="mt-3 columns-2 gap-2 sm:columns-3">
@@ -528,7 +588,7 @@ function MoodBoardCard({ pins, adding, error, onAdd, onDelete }: {
         </div>
       ) : (
         <p className="mt-3 rounded-tile border border-dashed border-line-strong px-3 py-6 text-center text-[12.5px] text-faint">
-          No pictures yet. Paste a link and the board starts here.
+          No pictures yet. Paste a link or upload a picture and the board starts here.
         </p>
       )}
     </Card>
