@@ -11,7 +11,7 @@ import type { EnergyLevel, Habit, Task } from '../../shared/types'
 import { DayCounter } from '../components/DayCounter'
 import { MicButton } from '../components/MicButton'
 import { PageBody } from '../components/Shell'
-import { Button, Card, Progress, useToast } from '../components/ui'
+import { Button, Card, Dialog, Progress, useToast } from '../components/ui'
 import {
   useAasan,
   useCreateTask,
@@ -179,6 +179,14 @@ export function AasanPage() {
   }, [todayEnergyEntry?.day, todayEnergyEntry?.level, todayEnergyEntry?.note])
   const [started, setStarted] = useState(false)
   const [lastDone, setLastDone] = useState<{ id: string; title: string; prevStatus: string } | null>(null)
+  const [openTask, setOpenTask] = useState<{
+    task: Task
+    day: string
+    number: number
+    goalTitle: string | null
+    milestoneTitle: string | null
+    milestoneDetail: string
+  } | null>(null)
   const firstTaskRef = useRef<HTMLDivElement>(null)
 
   const undoTask = () => {
@@ -197,6 +205,7 @@ export function AasanPage() {
   }
 
   const goals = overview.data?.goals ?? []
+  const milestones = timeline.data?.milestones ?? []
   const activeGoals = goals.filter((goal) => goal.status === 'active')
   const focusId = aasan.data?.focusGoalId ?? null
   const focusGoal = activeGoals.find((goal) => goal.id === focusId) ?? null
@@ -1028,6 +1037,7 @@ export function AasanPage() {
                   <div className="space-y-2">
                     {taskRows.map(({ task, day, number }) => {
                       const goal = goals.find((entry) => entry.id === task.goalId)
+                      const milestone = task.milestoneId ? milestones.find((entry) => entry.id === task.milestoneId) : undefined
                       const highlight = started && task.id === firstTodayId
                       return (
                         <div
@@ -1065,7 +1075,21 @@ export function AasanPage() {
                           >
                             <Check className="size-3.5" />
                           </button>
-                          <div className="min-w-0 flex-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setOpenTask({
+                                task,
+                                day,
+                                number,
+                                goalTitle: goal?.title ?? null,
+                                milestoneTitle: milestone?.title ?? null,
+                                milestoneDetail: milestone?.detail ?? '',
+                              })
+                            }
+                            aria-label={`Open details of ${task.title}`}
+                            className="min-w-0 flex-1 text-left"
+                          >
                             <p className="text-[11px] font-semibold tabular-nums text-[#f72585]">
                               Task - {String(number).padStart(2, '0')} [{taskDateLabel(day)}]
                             </p>
@@ -1084,8 +1108,9 @@ export function AasanPage() {
                                 <span className="max-w-full truncate rounded-full bg-[#3a0a20] px-2 py-0.5 font-medium text-[#f72585]">{goal.title}</span>
                               )}
                               {task.estimateMinutes && <span className="text-faint">{task.estimateMinutes} min</span>}
+                              <span className="text-faint">Tap for details</span>
                             </div>
-                          </div>
+                          </button>
                           {highlight && (
                             <span className="shrink-0 self-center rounded-full bg-[#f72585] px-2.5 py-1 text-[10.5px] font-bold text-black">
                               Now
@@ -1190,6 +1215,62 @@ export function AasanPage() {
             </div>
           </div>
         )}
+
+        <Dialog
+          open={openTask !== null}
+          onClose={() => setOpenTask(null)}
+          title={openTask ? `Task - ${String(openTask.number).padStart(2, '0')} [${taskDateLabel(openTask.day)}]` : 'Task'}
+          description={openTask?.task.title}
+          footer={
+            <Button variant="secondary" onClick={() => setOpenTask(null)}>
+              Close
+            </Button>
+          }
+        >
+          {openTask && (
+            <div className="space-y-3 text-[13px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+                {openTask.day === today && (
+                  <span className="rounded-full bg-[#003e1f] px-2 py-0.5 font-medium text-[#00b4d8]">Today</span>
+                )}
+                {openTask.day === addDays(today, 1) && (
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">Tomorrow</span>
+                )}
+                {openTask.day < today && (
+                  <span className="rounded-full bg-[#c1121f] px-2 py-0.5 font-medium text-white">Overdue</span>
+                )}
+                <span className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">{openTask.day}</span>
+                <span className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">{openTask.task.priority}</span>
+                {openTask.task.estimateMinutes && (
+                  <span className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">{openTask.task.estimateMinutes} min</span>
+                )}
+              </div>
+              {openTask.goalTitle && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Goal</p>
+                  <p className="mt-0.5 font-medium">{openTask.goalTitle}</p>
+                </div>
+              )}
+              {(openTask.milestoneTitle || openTask.milestoneDetail) && (
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Step</p>
+                  {openTask.milestoneTitle && <p className="mt-0.5 font-medium">{openTask.milestoneTitle}</p>}
+                  {openTask.milestoneDetail && (
+                    <p className="mt-0.5 whitespace-pre-line leading-relaxed text-muted">{openTask.milestoneDetail}</p>
+                  )}
+                </div>
+              )}
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">What to do</p>
+                {openTask.task.detail.trim() ? (
+                  <p className="mt-0.5 whitespace-pre-line leading-relaxed">{openTask.task.detail}</p>
+                ) : (
+                  <p className="mt-0.5 text-muted">No details were written for this task.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </Dialog>
 
         <footer className="mt-7 flex flex-wrap items-center justify-start gap-2 border-t border-line pt-5 text-[12px]">
           <Link to="/goals" className="rounded-full border border-line px-3 py-1.5 text-muted transition-colors hover:border-[#f72585]/40 hover:text-fg">
