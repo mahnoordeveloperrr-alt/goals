@@ -251,9 +251,16 @@ export function AasanPage() {
     return `${day}-${MONTHS_SHORT[date.getUTCMonth()]}-${year}`
   }
 
-  const isoDay = weekdayOf(today)
-  const habits = (habitsData.data?.items ?? []).filter((habit) => habit.days.includes(isoDay) && !shownAsCard(habit.title))
-  const habitDone = (habit: Habit) => habit.last7.some((entry) => entry.day === today && entry.done)
+  // Habits are shown for one chosen weekday of the current week. Monday..Sunday
+  // tabs let her see any day's habits, not only today's.
+  const [habitDay, setHabitDay] = useState(() => weekdayOf(today))
+  const habitDate = addDays(today, habitDay - weekdayOf(today))
+  const habitDateLabel = (() => {
+    const date = parseDay(habitDate)
+    return `${date.getUTCDate()} ${MONTHS_SHORT[date.getUTCMonth()]}`
+  })()
+  const habits = (habitsData.data?.items ?? []).filter((habit) => habit.days.includes(habitDay) && !shownAsCard(habit.title))
+  const habitDone = (habit: Habit) => habit.last7.some((entry) => entry.day === habitDate && entry.done)
   const habitsLeft = habits.filter((habit) => !habitDone(habit)).length
 
   const loading = overview.isLoading || timeline.isLoading || habitsData.isLoading || aasan.isLoading
@@ -1153,8 +1160,10 @@ export function AasanPage() {
               <section>
                 <div className="mb-3 flex items-end justify-between gap-2">
                   <div>
-                    <h2 className="text-[15px] font-semibold">{WEEKDAYS[isoDay - 1]}&apos;s habits</h2>
-                    <p className="mt-0.5 text-[11.5px] text-faint">Only habits scheduled for {WEEKDAYS[isoDay - 1]} show here</p>
+                    <h2 className="text-[15px] font-semibold">{WEEKDAYS[habitDay - 1]}&apos;s habits</h2>
+                    <p className="mt-0.5 text-[11.5px] text-faint">
+                      {habitDateLabel} · habits for {WEEKDAYS[habitDay - 1]}
+                    </p>
                   </div>
                   {habits.length > 0 && (
                     <span
@@ -1167,10 +1176,33 @@ export function AasanPage() {
                     </span>
                   )}
                 </div>
+                <div className="mb-3 grid grid-cols-7 gap-1" role="tablist" aria-label="Choose a day for habits">
+                  {WEEKDAYS.map((label, index) => {
+                    const iso = index + 1
+                    const active = habitDay === iso
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setHabitDay(iso)}
+                        className={cx(
+                          'rounded-tile border px-1 py-1.5 text-[11px] font-semibold transition-colors',
+                          active
+                            ? 'border-[#00b4d8] bg-[#062a33] text-[#00b4d8]'
+                            : 'border-line bg-surface text-muted hover:border-line-strong',
+                        )}
+                      >
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
                 {habits.length === 0 ? (
                   <div className="flex items-center gap-3 rounded-card border border-dashed border-line-strong px-4 py-5 text-[12.5px] text-muted">
                     <Sunrise className="size-4 shrink-0 text-faint" />
-                    <span>No habits scheduled for {WEEKDAYS[isoDay - 1]}.</span>
+                    <span>No habits scheduled for {WEEKDAYS[habitDay - 1]}.</span>
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -1188,7 +1220,7 @@ export function AasanPage() {
                             type="button"
                             aria-pressed={done}
                             aria-label={done ? `Mark ${habit.title} as not done` : `Mark ${habit.title} as done`}
-                            onClick={() => toggleHabit.mutate({ id: habit.id, day: today }, { onError: () => toast('Could not update', 'danger') })}
+                            onClick={() => toggleHabit.mutate({ id: habit.id, day: habitDate }, { onError: () => toast('Could not update', 'danger') })}
                             className={cx(
                               'grid size-6 shrink-0 place-items-center rounded-full border-2 transition-colors',
                               done
