@@ -31,6 +31,7 @@ import { SLEEP_TARGET_HOURS, formatHours, readSleepLog, setSleepHours } from '..
 import { WATER_TARGET_GLASSES, changeWaterGlasses, readWaterLog } from '../lib/water'
 import { HealthyPlate } from '../components/HealthyPlate'
 import { PROTEIN_TARGET, CALORIE_TARGET, readDayLog, dayTotals, addEntry, FOOD_DB, mealLabel, type Meal } from '../lib/nutrition'
+import { readSkinLog, skinStreak, toggleSkin, type SkinEntry, type SkinSlot } from '../lib/skincare'
 import {
   affirmationForDay,
   readAffirmLog,
@@ -72,6 +73,7 @@ function shownAsCard(title: string): boolean {
   if (/affirm/i.test(title)) return true
   if (/\bsleep\b|\bwalk\b|\bsteps?\b/i.test(title)) return true
   if (/\b(eat|food|healthy|diet|nutrition|meal)\b/i.test(title)) return true
+  if (/skin\s*care|skincare/i.test(title)) return true
   return false
 }
 
@@ -141,6 +143,8 @@ export function AasanPage() {
   const [openLog, setOpenLog] = useState<'walk' | 'sleep' | 'water' | null>(null)
   const [affirmEntry, setAffirmEntry] = useState<AffirmEntry>({ am: false, pm: false })
   const [affirmList, setAffirmList] = useState<string[]>([])
+  const [skinEntry, setSkinEntry] = useState<SkinEntry>({ am: false, pm: false })
+  const [skinStreakDays, setSkinStreakDays] = useState(0)
   const [zikarRow, setZikarRow] = useState<ZikarDay>(() => zikarForDay({}, today))
   const [zikarOpen, setZikarOpen] = useState(false)
   useEffect(() => {
@@ -149,7 +153,15 @@ export function AasanPage() {
     setAffirmEntry(readAffirmLog()[today] ?? { am: false, pm: false })
     setAffirmList(readAffirmations())
     setZikarRow(zikarForDay(readZikarLog(), today))
+    setSkinEntry(readSkinLog()[today] ?? { am: false, pm: false })
+    setSkinStreakDays(skinStreak(today))
   }, [today])
+  const toggleSkinToday = (slot: SkinSlot) => {
+    const next = toggleSkin(today, slot)
+    setSkinEntry(next)
+    setSkinStreakDays(skinStreak(today))
+    if (next.am && next.pm) toast('Skin care done for today')
+  }
   const addZikar = (id: ZikarId, amount: number) => {
     const before = zikarTotal(zikarRow)
     changeZikar(today, id, amount)
@@ -742,6 +754,68 @@ export function AasanPage() {
               <Link to="/habits" className="mt-2.5 inline-block text-[11px] font-medium text-muted hover:text-fg">
                 Affirmations &amp; streak →
               </Link>
+            </Card>
+          )
+        })()}
+
+        {/* Skin care card: tick once in the morning and once at night. */}
+        {(() => {
+          const count = (skinEntry.am ? 1 : 0) + (skinEntry.pm ? 1 : 0)
+          return (
+            <Card className="mt-4 p-3.5 sm:p-4">
+              <div className="flex items-start gap-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-tile bg-[#062a33]">
+                  <Sparkles className="size-4 text-[#00b4d8]" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold">Skin care</p>
+                  <p className="mt-0.5 text-[11.5px] text-muted">Once in the morning, once at night.</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {skinStreakDays > 0 && (
+                    <span className="rounded-full bg-[#332400] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#ffb703]">
+                      {skinStreakDays}d
+                    </span>
+                  )}
+                  <span className="rounded-full bg-[#062a33] px-2.5 py-1 text-[11.5px] font-semibold tabular-nums text-[#00b4d8]">{count}/2</span>
+                </div>
+              </div>
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  aria-pressed={skinEntry.am}
+                  onClick={() => toggleSkinToday('am')}
+                  className="flex items-center gap-2 rounded-tile border px-3 py-2 text-[12.5px] font-medium transition-colors"
+                  style={
+                    skinEntry.am
+                      ? { borderColor: '#00b4d8', background: '#062a33', color: '#fafafa' }
+                      : { borderColor: '#262626', background: '#181818', color: '#a3a3a3' }
+                  }
+                >
+                  <Sunrise className="size-4 shrink-0" style={{ color: '#00b4d8' }} />
+                  <span className="min-w-0 flex-1 text-left">Morning</span>
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold" style={{ background: skinEntry.am ? '#00b4d8' : '#0d0d0d', color: skinEntry.am ? '#000' : '#525252' }}>
+                    {skinEntry.am ? '\u2713' : ''}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={skinEntry.pm}
+                  onClick={() => toggleSkinToday('pm')}
+                  className="flex items-center gap-2 rounded-tile border px-3 py-2 text-[12.5px] font-medium transition-colors"
+                  style={
+                    skinEntry.pm
+                      ? { borderColor: '#f72585', background: '#3a0a20', color: '#fafafa' }
+                      : { borderColor: '#262626', background: '#181818', color: '#a3a3a3' }
+                  }
+                >
+                  <Moon className="size-4 shrink-0" style={{ color: '#f72585' }} />
+                  <span className="min-w-0 flex-1 text-left">Night</span>
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold" style={{ background: skinEntry.pm ? '#f72585' : '#0d0d0d', color: skinEntry.pm ? '#000' : '#525252' }}>
+                    {skinEntry.pm ? '\u2713' : ''}
+                  </span>
+                </button>
+              </div>
             </Card>
           )
         })()}
