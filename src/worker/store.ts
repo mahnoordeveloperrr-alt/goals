@@ -247,7 +247,7 @@ export async function getGoal(db: D1Database, owner: string, goalId: string): Pr
 export async function listMilestones(db: D1Database, owner: string, goalId?: string): Promise<Milestone[]> {
   const rows = goalId
     ? await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? AND goal_id = ? ORDER BY position ASC, created_at ASC`).bind(owner, goalId).all()
-    : await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? ORDER BY due_date ASC LIMIT 400`).bind(owner).all()
+    : await db.prepare(`SELECT * FROM milestones WHERE owner_sub = ? ORDER BY due_date ASC LIMIT 2000`).bind(owner).all()
   return (rows.results as Row[]).map(mapMilestone)
 }
 
@@ -274,7 +274,7 @@ export async function listTasks(db: D1Database, owner: string, filter: TaskFilte
     where.push('due_date <= ?')
     binds.push(filter.to)
   }
-  binds.push(Math.min(filter.limit ?? 300, 500))
+  binds.push(Math.min(filter.limit ?? 300, 5000))
   const rows = await db
     .prepare(
       `SELECT * FROM tasks WHERE ${where.join(' AND ')}

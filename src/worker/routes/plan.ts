@@ -62,7 +62,7 @@ insights.get('/timeline', async (c) => {
   const [goals, milestones, tasks] = await Promise.all([
     listGoals(db, owner, true),
     listMilestones(db, owner),
-    listTasks(db, owner, { limit: 500 }),
+    listTasks(db, owner, { limit: 5000 }),
   ])
   return privateJson(c, { goals, milestones, tasks })
 })
