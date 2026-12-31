@@ -35,6 +35,7 @@ import {
   toggleAffirm,
   type AffirmSlot,
 } from '../lib/affirmations'
+import { readSkinLog, skinStreak, toggleSkin, type SkinSlot } from '../lib/skincare'
 
 export function Habits() {
   const { data, isLoading, isError, refetch } = useHabits()
@@ -50,7 +51,7 @@ export function Habits() {
       .map((goal) => goal.id),
   )
   const items = rawItems
-    .filter((habit) => !isPrayerHabit(habit.title) && !isAffirmationHabit(habit.title))
+    .filter((habit) => !isPrayerHabit(habit.title) && !isAffirmationHabit(habit.title) && !isSkinCareHabit(habit.title))
     .filter((habit) => !focusMode || !habit.goalId || goalIdsThisMonth.has(habit.goalId))
   const [creating, setCreating] = useState(false)
   const [initialPhase, setInitialPhase] = useState<PhaseKey | ''>('')
@@ -136,6 +137,7 @@ export function Habits() {
         <QuranCard className="mb-4" />
         <ZikarCard className="mb-4" />
         <AffirmationTracker />
+        <SkinCareTracker />
         <PrayerTracker />
         {items.length > 0 && (
           <p className="mb-4 text-[12.5px] text-muted">
@@ -193,6 +195,11 @@ function isPrayerHabit(title: string): boolean {
 /** True for the affirmation habit, detected by its title. */
 function isAffirmationHabit(title: string): boolean {
   return /affirm/i.test(title)
+}
+
+/** True for the skin care habit, detected by its title. */
+function isSkinCareHabit(title: string): boolean {
+  return /skin\s*care|skincare/i.test(title)
 }
 
 /** True when the search text is in the habit's title or one of its roadmap steps. */
@@ -404,6 +411,129 @@ function AffirmationTracker() {
           </div>
         )}
       </div>
+    </Card>
+  )
+}
+
+function SkinCareTracker() {
+  const toast = useToast()
+  const today = todayKey()
+  const [log, setLog] = useState(() => readSkinLog())
+  const entry = log[today] ?? { am: false, pm: false }
+  const streak = skinStreak(today)
+  const history = Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 6)
+    const d = log[day]
+    return { day, am: Boolean(d?.am), pm: Boolean(d?.pm), count: (d?.am ? 1 : 0) + (d?.pm ? 1 : 0) }
+  })
+  const weekTicks = history.reduce((sum, item) => sum + item.count, 0)
+  const fullDays = history.filter((item) => item.count === 2).length
+
+  const toggle = (slot: SkinSlot) => {
+    const next = toggleSkin(today, slot)
+    setLog(readSkinLog())
+    if (next.am && next.pm) toast('Skin care done for today')
+  }
+
+  return (
+    <Card className="mb-4 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid size-9 shrink-0 place-items-center rounded-tile bg-[#062a33]">
+          <Sparkles className="size-4 text-[#00b4d8]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold">Skin care</h2>
+          <p className="mt-0.5 text-[11.5px] text-faint">Target: skin care once in the morning and once at night.</p>
+        </div>
+        <span className="shrink-0 rounded-full bg-[#062a33] px-2.5 py-1 text-[11px] font-semibold text-[#00b4d8]">
+          {(entry.am ? 1 : 0) + (entry.pm ? 1 : 0)}/2
+        </span>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          aria-pressed={entry.am}
+          onClick={() => toggle('am')}
+          className="flex items-center gap-2 rounded-tile border px-3 py-2.5 text-[12.5px] font-medium transition-colors"
+          style={
+            entry.am
+              ? { borderColor: '#00b4d8', background: '#062a33', color: '#fafafa' }
+              : { borderColor: '#262626', background: '#181818', color: '#a3a3a3' }
+          }
+        >
+          <Sunrise className="size-4 shrink-0" style={{ color: '#00b4d8' }} />
+          <span className="min-w-0 flex-1 text-left">Morning</span>
+          <span className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold" style={{ background: entry.am ? '#00b4d8' : '#0d0d0d', color: entry.am ? '#000' : '#525252' }}>
+            {entry.am ? '\u2713' : ''}
+          </span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={entry.pm}
+          onClick={() => toggle('pm')}
+          className="flex items-center gap-2 rounded-tile border px-3 py-2.5 text-[12.5px] font-medium transition-colors"
+          style={
+            entry.pm
+              ? { borderColor: '#f72585', background: '#3a0a20', color: '#fafafa' }
+              : { borderColor: '#262626', background: '#181818', color: '#a3a3a3' }
+          }
+        >
+          <Moon className="size-4 shrink-0" style={{ color: '#f72585' }} />
+          <span className="min-w-0 flex-1 text-left">Night</span>
+          <span className="grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-bold" style={{ background: entry.pm ? '#f72585' : '#0d0d0d', color: entry.pm ? '#000' : '#525252' }}>
+            {entry.pm ? '\u2713' : ''}
+          </span>
+        </button>
+      </div>
+
+      {entry.am && entry.pm && (
+        <p className="mt-3 rounded-tile border border-[#00b4d8]/40 bg-[#003e1f]/40 px-3 py-2 text-[12px] font-medium text-[#00b4d8]">
+          Morning and night done today. Keep it going.
+        </p>
+      )}
+
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <div className="rounded-tile border border-line bg-surface-2/40 px-3 py-2.5">
+          <p className="text-[18px] font-bold leading-none tabular-nums text-[#00b4d8]">{streak}</p>
+          <p className="mt-1 text-[10.5px] text-faint">day streak (both done)</p>
+        </div>
+        <div className="rounded-tile border border-line bg-surface-2/40 px-3 py-2.5">
+          <p className="text-[18px] font-bold leading-none tabular-nums text-[#00b4d8]">{weekTicks}</p>
+          <p className="mt-1 text-[10.5px] text-faint">ticks this week</p>
+        </div>
+        <div className="rounded-tile border border-line bg-surface-2/40 px-3 py-2.5">
+          <p className="text-[18px] font-bold leading-none tabular-nums text-[#00b4d8]">{fullDays}</p>
+          <p className="mt-1 text-[10.5px] text-faint">full days this week</p>
+        </div>
+      </div>
+
+      <div className="mt-3">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Last 7 days</p>
+        <div className="flex items-end gap-1.5">
+          {history.map((item) => {
+            const height = Math.max(4, Math.round((item.count / 2) * 40))
+            const isToday = item.day === today
+            return (
+              <div key={item.day} className="flex flex-1 flex-col items-center gap-1">
+                <div className="flex h-10 w-full items-end justify-center rounded-tile bg-surface-2/40">
+                  <div
+                    className="w-full rounded-tile transition-all duration-500"
+                    style={{
+                      height: `${height}px`,
+                      background: item.count === 2 ? '#00b4d8' : item.count === 1 ? '#ffb703' : '#181818',
+                    }}
+                  />
+                </div>
+                <span className={cx('text-[9px] font-medium', isToday ? 'text-[#00b4d8]' : 'text-faint')}>
+                  {parseDay(item.day).getUTCDate()}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      <p className="mt-2 text-[10.5px] text-faint">Saved on this device.</p>
     </Card>
   )
 }
