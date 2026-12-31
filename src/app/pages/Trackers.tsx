@@ -1162,6 +1162,19 @@ export function WalkCard() {
   )
 }
 
+const SLEEP_HABITS = ['No scrolling', '1 glass of water']
+const SLEEP_HABITS_KEY = 'manzil.sleep.habits.v1'
+
+function readSleepHabits(): Record<string, boolean[]> {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(SLEEP_HABITS_KEY) ?? '{}')
+    if (raw && typeof raw === 'object') return raw as Record<string, boolean[]>
+  } catch {
+    /* ignore */
+  }
+  return {}
+}
+
 export function SleepCard() {
   const today = todayKey()
   const toast = useToast()
@@ -1170,6 +1183,22 @@ export function SleepCard() {
   const [bedTime, setBedTime] = useState('')
   const [wakeTime, setWakeTime] = useState('')
   const [history, setHistory] = useState<SleepDay[]>([])
+  const [habitLog, setHabitLog] = useState<Record<string, boolean[]>>(() => readSleepHabits())
+  const todayHabits: boolean[] = SLEEP_HABITS.map((_, i) => Boolean(habitLog[today]?.[i]))
+
+  const toggleHabit = (index: number) => {
+    setHabitLog((prev) => {
+      const current = SLEEP_HABITS.map((_, i) => Boolean(prev[today]?.[i]))
+      current[index] = !current[index]
+      const next = { ...prev, [today]: current }
+      try {
+        window.localStorage.setItem(SLEEP_HABITS_KEY, JSON.stringify(next))
+      } catch {
+        /* ignore */
+      }
+      return next
+    })
+  }
 
   const refresh = () => {
     const all = readSleepLog()
@@ -1249,6 +1278,37 @@ export function SleepCard() {
           </p>
         </div>
         <Progress value={pct} className="mt-2" />
+        <div className="mt-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-faint">Before sleep — tick karo</p>
+          <ul className="mt-1.5 space-y-1.5">
+            {SLEEP_HABITS.map((habit, index) => {
+              const on = todayHabits[index]
+              return (
+                <li key={habit}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    onClick={() => toggleHabit(index)}
+                    className="flex w-full items-center gap-2.5 rounded-tile border border-line bg-surface-2/30 px-2.5 py-2 text-left"
+                  >
+                    <span
+                      className="grid size-5 shrink-0 place-items-center rounded-[5px] border"
+                      style={{
+                        borderColor: on ? '#f72585' : 'var(--color-line-strong)',
+                        background: on ? '#f72585' : 'transparent',
+                        color: on ? '#0d0d0d' : 'transparent',
+                      }}
+                    >
+                      <Check className="size-3 stroke-[3]" />
+                    </span>
+                    <span className="min-w-0 flex-1 text-[12.5px] font-medium">{habit}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
         <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
           <Field label="Bedtime (AM/PM)">
             <Input
