@@ -1162,7 +1162,7 @@ export function WalkCard() {
   )
 }
 
-const SLEEP_HABITS = ['No scrolling', '1 glass of water']
+const SLEEP_HABITS = ['No scrolling', '1 glass of water', 'Bed clean karna', 'Khushbu lagani']
 const SLEEP_HABITS_KEY = 'manzil.sleep.habits.v1'
 
 function readSleepHabits(): Record<string, boolean[]> {
