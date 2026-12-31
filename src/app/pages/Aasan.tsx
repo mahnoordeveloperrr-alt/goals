@@ -6,7 +6,7 @@ import { ArrowRight, Check, Flame, Footprints, GlassWater, Moon, Play, Plus, Spa
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
-import { MONTHS_SHORT, WEEKDAYS, dueLabel, parseDay, todayKey, weekdayOf } from '../../shared/dates'
+import { MONTHS_SHORT, WEEKDAYS, addDays, parseDay, todayKey, weekdayOf } from '../../shared/dates'
 import type { EnergyLevel, Habit, Task } from '../../shared/types'
 import { DayCounter } from '../components/DayCounter'
 import { MicButton } from '../components/MicButton'
@@ -15,7 +15,6 @@ import { Button, Card, Progress, useToast } from '../components/ui'
 import {
   useAasan,
   useCreateTask,
-  useDayTasks,
   useHabits,
   useOverview,
   useSaveEnergy,
@@ -82,7 +81,6 @@ export function AasanPage() {
   const dateLabel = `${WEEKDAYS[(todayDate.getUTCDay() + 6) % 7]}, ${todayDate.getUTCDate()} ${MONTHS_SHORT[todayDate.getUTCMonth()]} ${todayDate.getUTCFullYear()}`
   const overview = useOverview()
   const timeline = useTimeline()
-  const dayTasks = useDayTasks(today)
   const habitsData = useHabits()
   const aasan = useAasan()
   const saveEnergy = useSaveEnergy()
@@ -191,12 +189,16 @@ export function AasanPage() {
 
   const openTasks = useMemo(() => (timeline.data?.tasks ?? []).filter((task) => task.status !== 'done'), [timeline.data])
 
-  // All tasks whose assigned date is today, from every goal. Tasks of other
-  // days never appear here. Fresh: hard work first. Tired: light work first.
-  // In both cases priority breaks the tie.
-  const topTasks = useMemo(() => {
-    const list = (dayTasks.data?.items ?? []).filter((task) => task.status !== 'done' && task.dueDate === today)
+  // All open tasks that have a date, from every goal, date by date. Each day
+  // starts again at Task - 01, so the list runs on to the next days.
+  // Inside one day: fresh = hard work first, tired = light work first,
+  // then priority breaks the tie.
+  const taskRows = useMemo(() => {
+    const list = (timeline.data?.tasks ?? []).filter((task) => task.status !== 'done' && task.dueDate)
     list.sort((a, b) => {
+      const da = a.dueDate ?? '9999-12-31'
+      const db = b.dueDate ?? '9999-12-31'
+      if (da !== db) return da.localeCompare(db)
       if (energy === 'tired') {
         const la = isLight(a)
         const lb = isLight(b)
@@ -206,20 +208,30 @@ export function AasanPage() {
         const hb = !isLight(b)
         if (ha !== hb) return ha ? -1 : 1
       }
-      const da = a.dueDate ?? '9999-12-31'
-      const db = b.dueDate ?? '9999-12-31'
-      if (da !== db) return da.localeCompare(db)
       return (PRIORITY_RANK[a.priority] ?? 2) - (PRIORITY_RANK[b.priority] ?? 2)
     })
-    return list
-  }, [dayTasks.data, energy, today])
+    const counts: Record<string, number> = {}
+    return list.map((task) => {
+      const day = task.dueDate as string
+      counts[day] = (counts[day] ?? 0) + 1
+      return { task, day, number: counts[day] }
+    })
+  }, [timeline.data, energy])
+  const todayRows = useMemo(() => taskRows.filter((row) => row.day === today), [taskRows, today])
+  const firstTodayId = todayRows[0]?.task.id ?? null
+  const taskDateLabel = (key: string) => {
+    const date = parseDay(key)
+    const day = String(date.getUTCDate()).padStart(2, '0')
+    const year = String(date.getUTCFullYear()).slice(-2)
+    return `${day}-${MONTHS_SHORT[date.getUTCMonth()]}-${year}`
+  }
 
   const isoDay = weekdayOf(today)
   const habits = (habitsData.data?.items ?? []).filter((habit) => habit.days.includes(isoDay) && !shownAsCard(habit.title))
   const habitDone = (habit: Habit) => habit.last7.some((entry) => entry.day === today && entry.done)
   const habitsLeft = habits.filter((habit) => !habitDone(habit)).length
 
-  const loading = overview.isLoading || timeline.isLoading || dayTasks.isLoading || habitsData.isLoading || aasan.isLoading
+  const loading = overview.isLoading || timeline.isLoading || habitsData.isLoading || aasan.isLoading
   const nothingYet = !loading && activeGoals.length === 0 && openTasks.length === 0 && (habitsData.data?.items.length ?? 0) === 0
 
   const addQuick = () => {
@@ -950,14 +962,14 @@ export function AasanPage() {
               <section>
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-[15px] font-semibold">Today&apos;s tasks</h2>
+                    <h2 className="text-[15px] font-semibold">Tasks by date</h2>
                     <p className="mt-0.5 text-[11.5px] text-faint">
-                      {topTasks.length === 0
+                      {taskRows.length === 0
                         ? 'Nothing pending'
-                        : `${topTasks.length} task${topTasks.length === 1 ? '' : 's'} due today`}
+                        : `${taskRows.length} pending · ${todayRows.length} due today`}
                     </p>
                   </div>
-                  {topTasks.length > 0 && (
+                  {todayRows.length > 0 && (
                     <Button
                       variant="primary"
                       size="sm"
@@ -972,20 +984,20 @@ export function AasanPage() {
                     </Button>
                   )}
                 </div>
-                {topTasks.length === 0 ? (
+                {taskRows.length === 0 ? (
                   <div className="flex items-center gap-3 rounded-card border border-dashed border-line-strong px-4 py-5 text-[12.5px] text-muted">
                     <Target className="size-4 shrink-0 text-faint" />
-                    <span>No tasks assigned for today.</span>
+                    <span>No dated tasks pending.</span>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {topTasks.map((task, index) => {
+                    {taskRows.map(({ task, day, number }) => {
                       const goal = goals.find((entry) => entry.id === task.goalId)
-                      const highlight = started && index === 0
+                      const highlight = started && task.id === firstTodayId
                       return (
                         <div
                           key={task.id}
-                          ref={index === 0 ? firstTaskRef : undefined}
+                          ref={task.id === firstTodayId ? firstTaskRef : undefined}
                           className={cx(
                             'relative flex items-start gap-3 overflow-hidden rounded-card border bg-surface py-3 pl-4 pr-3.5 shadow-card transition-all',
                             highlight
@@ -1017,20 +1029,22 @@ export function AasanPage() {
                             <Check className="size-3.5" />
                           </button>
                           <div className="min-w-0 flex-1">
-                            <p className="text-[14px] font-medium leading-snug">{task.title}</p>
+                            <p className="text-[11px] font-semibold tabular-nums text-[#f72585]">
+                              Task - {String(number).padStart(2, '0')} [{taskDateLabel(day)}]
+                            </p>
+                            <p className="mt-0.5 text-[14px] font-medium leading-snug">{task.title}</p>
                             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {day === today && (
+                                <span className="rounded-full bg-[#003e1f] px-2 py-0.5 font-medium text-[#00b4d8]">Today</span>
+                              )}
+                              {day === addDays(today, 1) && (
+                                <span className="rounded-full bg-surface-2 px-2 py-0.5 text-muted">Tomorrow</span>
+                              )}
+                              {day < today && (
+                                <span className="rounded-full bg-[#c1121f] px-2 py-0.5 font-medium text-white">Overdue</span>
+                              )}
                               {goal && (
                                 <span className="max-w-full truncate rounded-full bg-[#3a0a20] px-2 py-0.5 font-medium text-[#f72585]">{goal.title}</span>
-                              )}
-                              {task.dueDate && (
-                                <span
-                                  className={cx(
-                                    'rounded-full px-2 py-0.5',
-                                    task.dueDate < today ? 'bg-[#c1121f] font-medium text-white' : 'bg-surface-2 text-muted',
-                                  )}
-                                >
-                                  {dueLabel(task.dueDate, today)}
-                                </span>
                               )}
                               {task.estimateMinutes && <span className="text-faint">{task.estimateMinutes} min</span>}
                             </div>
