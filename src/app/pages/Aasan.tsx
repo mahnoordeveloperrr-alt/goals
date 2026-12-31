@@ -178,7 +178,23 @@ export function AasanPage() {
     setEnergyNote(todayEnergyEntry?.note ?? '')
   }, [todayEnergyEntry?.day, todayEnergyEntry?.level, todayEnergyEntry?.note])
   const [started, setStarted] = useState(false)
+  const [lastDone, setLastDone] = useState<{ id: string; title: string; prevStatus: string } | null>(null)
   const firstTaskRef = useRef<HTMLDivElement>(null)
+
+  const undoTask = () => {
+    if (!lastDone) return
+    const item = lastDone
+    updateTask.mutate(
+      { id: item.id, patch: { status: item.prevStatus } },
+      {
+        onSuccess: () => {
+          setLastDone(null)
+          toast('Task restored')
+        },
+        onError: () => toast('Could not undo', 'danger'),
+      },
+    )
+  }
 
   const goals = overview.data?.goals ?? []
   const activeGoals = goals.filter((goal) => goal.status === 'active')
@@ -984,6 +1000,25 @@ export function AasanPage() {
                     </Button>
                   )}
                 </div>
+                {lastDone && (
+                  <div className="mb-3 flex items-center gap-2 rounded-card border border-[#ffb703]/40 bg-[#332400]/40 px-3 py-2 text-[12px]">
+                    <span className="min-w-0 flex-1 truncate">
+                      Marked done: <span className="font-semibold">{lastDone.title}</span>
+                    </span>
+                    <Button size="sm" variant="secondary" loading={updateTask.isPending} onClick={undoTask}>
+                      Undo
+                    </Button>
+                    <button
+                      type="button"
+                      aria-label="Dismiss"
+                      onClick={() => setLastDone(null)}
+                      disabled={updateTask.isPending}
+                      className="shrink-0 rounded-full border border-line-strong px-2 py-0.5 text-[11px] text-muted transition-colors hover:text-fg disabled:opacity-50"
+                    >
+                      ×
+                    </button>
+                  </div>
+                )}
                 {taskRows.length === 0 ? (
                   <div className="flex items-center gap-3 rounded-card border border-dashed border-line-strong px-4 py-5 text-[12.5px] text-muted">
                     <Target className="size-4 shrink-0 text-faint" />
@@ -1012,18 +1047,20 @@ export function AasanPage() {
                           <button
                             type="button"
                             aria-label={`Mark ${task.title} done`}
-                            onClick={() =>
+                            onClick={() => {
+                              const prevStatus = task.status
                               updateTask.mutate(
                                 { id: task.id, patch: { status: 'done' } },
                                 {
                                   onSuccess: () => {
                                     setStarted(false)
-                                    toast('Great job! Task done.')
+                                    setLastDone({ id: task.id, title: task.title, prevStatus })
+                                    toast('Task done. Undo is above the list.')
                                   },
                                   onError: () => toast('Could not update', 'danger'),
                                 },
                               )
-                            }
+                            }}
                             className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full border-2 border-line-strong text-faint transition-colors hover:border-[#00b4d8] hover:bg-[#003e1f] hover:text-[#00b4d8]"
                           >
                             <Check className="size-3.5" />
