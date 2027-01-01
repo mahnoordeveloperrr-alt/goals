@@ -23,7 +23,16 @@ const client = new QueryClient({
   defaultOptions: {
     // A flaky phone connection should not turn into an empty-looking workspace:
     // retry twice, and refresh when the app comes back to the foreground.
-    queries: { retry: 2, refetchOnWindowFocus: true, refetchOnReconnect: true, staleTime: 15_000 },
+    // A change made on another device (phone app) shows up here within 15s
+    // because every open screen refreshes itself in the background.
+    queries: {
+      retry: 2,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+      refetchInterval: 15_000,
+      refetchIntervalInBackground: false,
+      staleTime: 10_000,
+    },
   },
 })
 
