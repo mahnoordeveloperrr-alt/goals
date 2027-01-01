@@ -1,10 +1,11 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 
 import { Shell } from './components/Shell'
 import { ToastProvider } from './components/ui'
 import { AasanPage } from './pages/Aasan'
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
+import { startSync } from './lib/sync'
 const HubPage = lazy(() => import('./pages/Hub').then((m) => ({ default: m.HubPage })))
 import { Coach } from './pages/Coach'
 import { Goals } from './pages/Goals'
@@ -36,9 +37,22 @@ const client = new QueryClient({
   },
 })
 
+/** Starts the device-log sync and refreshes the screen when another device saves. */
+function SyncWatcher() {
+  const queryClient = useQueryClient()
+  useEffect(() => {
+    startSync()
+    const onChange = () => void queryClient.invalidateQueries()
+    window.addEventListener('manzil-sync', onChange)
+    return () => window.removeEventListener('manzil-sync', onChange)
+  }, [queryClient])
+  return null
+}
+
 export function App() {
   return (
     <QueryClientProvider client={client}>
+      <SyncWatcher />
       <ToastProvider>
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '') || '/'}>
           <Routes>

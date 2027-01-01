@@ -37,6 +37,7 @@ import {
 } from '../lib/affirmations'
 import { readSkinLog, skinStreak, toggleSkin, type SkinSlot } from '../lib/skincare'
 import { habitCheer } from '../lib/motivation'
+import { useSyncVersion } from '../lib/sync'
 
 export function Habits() {
   const { data, isLoading, isError, refetch } = useHabits()
@@ -243,8 +244,13 @@ function DayChips({ days, onChange, busy }: { days: number[]; onChange: (days: n
 function AffirmationTracker() {
   const toast = useToast()
   const today = todayKey()
+  const syncVersion = useSyncVersion()
   const [log, setLog] = useState(() => readAffirmLog())
   const [lines, setLines] = useState<string[]>(() => readAffirmations())
+  useEffect(() => {
+    setLog(readAffirmLog())
+    setLines(readAffirmations())
+  }, [syncVersion])
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const entry = log[today] ?? { am: false, pm: false }
@@ -419,7 +425,11 @@ function AffirmationTracker() {
 function SkinCareTracker() {
   const toast = useToast()
   const today = todayKey()
+  const syncVersion = useSyncVersion()
   const [log, setLog] = useState(() => readSkinLog())
+  useEffect(() => {
+    setLog(readSkinLog())
+  }, [syncVersion])
   const entry = log[today] ?? { am: false, pm: false }
   const streak = skinStreak(today)
   const history = Array.from({ length: 7 }, (_, i) => {
@@ -557,7 +567,11 @@ function loadPrayerHistory(): PrayerHistory {
 function PrayerTracker() {
   const toast = useToast()
   const today = todayKey()
+  const syncVersion = useSyncVersion()
   const [history, setHistory] = useState<PrayerHistory>(() => loadPrayerHistory())
+  useEffect(() => {
+    setHistory(loadPrayerHistory())
+  }, [syncVersion])
 
   const todayDone = history[today] && Array.isArray(history[today]) && history[today].length === 5
     ? history[today].map((v) => Boolean(v))

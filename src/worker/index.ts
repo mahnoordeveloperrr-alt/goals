@@ -24,6 +24,7 @@ import { habits } from './routes/habits'
 import { memory } from './routes/memory'
 import { phases } from './routes/phases'
 import { insights } from './routes/plan'
+import { localLogs } from './routes/localLogs'
 import { proposals } from './routes/proposals'
 import { tasks } from './routes/tasks'
 import { threads } from './routes/threads'
@@ -88,6 +89,7 @@ api.route('/push', push)
 api.route('/digest', digest)
 api.route('/events', events)
 api.route('/proposals', proposals)
+api.route('/', localLogs)
 api.route('/', insights)
 // Scheduled tick, callable by cron with the shared secret. Runs due World Radar
 // scans and sends Web Push for new alerts, check-ins and deadline warnings.

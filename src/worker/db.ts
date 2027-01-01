@@ -453,6 +453,15 @@ const SCHEMA = [
     created_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS expense_items_owner ON expense_items(owner_sub, created_at DESC)`,
+  // Device tracker logs (walk, sleep, water, food, zikar, affirmations, skin
+  // care and more) as JSON strings, so phone and computer stay in step.
+  `CREATE TABLE IF NOT EXISTS local_logs (
+    owner_sub TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL DEFAULT '',
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (owner_sub, key)
+  )`,
 ]
 
 /**

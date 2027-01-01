@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { todayKey } from '../../shared/dates'
 import { Button, Card, Progress, useToast } from './ui'
 import { cx } from '../lib/cx'
+import { useSyncVersion } from '../lib/sync'
 import {
   ZIKAR_DAILY_TOTAL,
   ZIKAR_TARGET_EACH,
@@ -22,13 +23,14 @@ export function ZikarCard({ className }: { className?: string }) {
   const today = todayKey()
   const toast = useToast()
   const [log, setLog] = useState<ZikarLog>({})
+  const syncVersion = useSyncVersion()
 
   const refresh = () => setLog(readZikarLog())
 
   useEffect(() => {
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today])
+  }, [today, syncVersion])
 
   const row = zikarForDay(log, today)
   const total = zikarTotal(row)
@@ -140,7 +142,7 @@ export function ZikarCard({ className }: { className?: string }) {
         })}
       </div>
 
-      <p className="relative mt-2.5 text-[11px] text-faint">Saved on this device. Counts start again each day.</p>
+      <p className="relative mt-2.5 text-[11px] text-faint">Saved on all your devices. Counts start again each day.</p>
     </Card>
   )
 }

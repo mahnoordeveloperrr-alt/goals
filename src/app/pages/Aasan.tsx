@@ -33,6 +33,7 @@ import { HealthyPlate } from '../components/HealthyPlate'
 import { PROTEIN_TARGET, CALORIE_TARGET, readDayLog, dayTotals, addEntry, FOOD_DB, mealLabel, type Meal } from '../lib/nutrition'
 import { readSkinLog, skinStreak, toggleSkin, type SkinEntry, type SkinSlot } from '../lib/skincare'
 import { habitCheer } from '../lib/motivation'
+import { useSyncVersion } from '../lib/sync'
 import {
   affirmationForDay,
   readAffirmLog,
@@ -79,6 +80,9 @@ function shownAsCard(title: string): boolean {
 }
 
 export function AasanPage() {
+  // Bumps when another device's tracker data has been pulled in, so the
+  // walk, sleep, water, food, zikar, affirmation and skin care cards re-read it.
+  const syncVersion = useSyncVersion()
   const today = todayKey()
   const todayDate = parseDay(today)
   const dateLabel = `${WEEKDAYS[(todayDate.getUTCDay() + 6) % 7]}, ${todayDate.getUTCDate()} ${MONTHS_SHORT[todayDate.getUTCMonth()]} ${todayDate.getUTCFullYear()}`
@@ -156,7 +160,7 @@ export function AasanPage() {
     setZikarRow(zikarForDay(readZikarLog(), today))
     setSkinEntry(readSkinLog()[today] ?? { am: false, pm: false })
     setSkinStreakDays(skinStreak(today))
-  }, [today])
+  }, [today, syncVersion])
   const toggleSkinToday = (slot: SkinSlot) => {
     const next = toggleSkin(today, slot)
     setSkinEntry(next)
@@ -183,7 +187,7 @@ export function AasanPage() {
       setWalkWeight(String(profile.weight))
     }
     setWalkStepsDone(readWalkSteps()[today] ?? 0)
-  }, [today])
+  }, [today, syncVersion])
 
   const todayEnergyEntry = trackers.data?.energy.find((entry) => entry.day === today) ?? null
   useEffect(() => {

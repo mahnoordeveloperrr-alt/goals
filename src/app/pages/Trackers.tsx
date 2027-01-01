@@ -25,6 +25,7 @@ import {
 import { cx } from '../lib/cx'
 import { addWalkSteps, lastWalkDays, readWalkSteps, walkTarget, type WalkDay } from '../lib/walk'
 import { SLEEP_TARGET_HOURS, formatHours, formatTime12, lastSleepDays, readSleepLog, setSleepHours, timeToMinutes, type SleepDay } from '../lib/sleep'
+import { useSyncVersion } from '../lib/sync'
 import { BooksCard } from '../components/BooksCard'
 
 const ENERGY_LEVELS: { level: number; label: string; color: string; soft: string }[] = [
@@ -986,6 +987,7 @@ export function WalkCard() {
   const [stepsDone, setStepsDone] = useState(0)
   const [addSteps, setAddSteps] = useState('')
   const [history, setHistory] = useState<WalkDay[]>([])
+  const syncVersion = useSyncVersion()
 
   useEffect(() => {
     try {
@@ -998,7 +1000,7 @@ export function WalkCard() {
     setStepsDone(readWalkSteps()[today] ?? 0)
     setHistory(lastWalkDays(today, 7))
     setLoaded(true)
-  }, [today])
+  }, [today, syncVersion])
 
   const ageNum = Number(age)
   const weightNum = Number(weight)
@@ -1200,6 +1202,8 @@ export function SleepCard() {
     })
   }
 
+  const syncVersion = useSyncVersion()
+
   const refresh = () => {
     const all = readSleepLog()
     const saved = all[today]
@@ -1216,7 +1220,7 @@ export function SleepCard() {
   useEffect(() => {
     refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [today])
+  }, [today, syncVersion])
 
   const h = Number(hours || 0)
   const m = Number(minutes || 0)
