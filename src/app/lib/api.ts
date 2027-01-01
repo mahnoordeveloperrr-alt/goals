@@ -705,11 +705,59 @@ export function useTasksFromGoals() {
   })
 }
 
+/** Copies a task patch into any cached list, detail or overview that holds this task. */
+function applyTaskPatch(value: unknown, id: string, patch: Record<string, unknown>): unknown {
+  if (Array.isArray(value)) {
+    let changed = false
+    const next = value.map((item) => {
+      const result = applyTaskPatch(item, id, patch)
+      if (result !== item) changed = true
+      return result
+    })
+    return changed ? next : value
+  }
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    if (record.id === id && typeof record.status === 'string' && typeof record.title === 'string') {
+      return { ...record, ...patch }
+    }
+    let changed = false
+    const next: Record<string, unknown> = { ...record }
+    for (const key of Object.keys(record)) {
+      const result = applyTaskPatch(record[key], id, patch)
+      if (result !== record[key]) {
+        next[key] = result
+        changed = true
+      }
+    }
+    return changed ? next : value
+  }
+  return value
+}
+
 export function useUpdateTask() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => api<{ task: Task }>(`/tasks/${id}`, { method: 'PATCH', json: patch }),
-    onSuccess: () => refresh(client),
+    // Show the new status at once, then confirm with the server.
+    onMutate: async ({ id, patch }) => {
+      await client.cancelQueries()
+      const snapshots = new Map<string, { key: readonly unknown[]; data: unknown }>()
+      for (const query of client.getQueryCache().getAll()) {
+        const data = query.state.data
+        const next = applyTaskPatch(data, id, patch)
+        if (next !== data) {
+          snapshots.set(JSON.stringify(query.queryKey), { key: query.queryKey, data })
+          client.setQueryData(query.queryKey, next)
+        }
+      }
+      return { snapshots }
+    },
+    onError: (_error, _input, context) => {
+      if (!context) return
+      for (const snapshot of context.snapshots.values()) client.setQueryData(snapshot.key, snapshot.data)
+    },
+    onSettled: () => refresh(client),
   })
 }
 
