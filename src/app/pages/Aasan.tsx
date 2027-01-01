@@ -32,6 +32,7 @@ import { WATER_TARGET_GLASSES, changeWaterGlasses, readWaterLog } from '../lib/w
 import { HealthyPlate } from '../components/HealthyPlate'
 import { PROTEIN_TARGET, CALORIE_TARGET, readDayLog, dayTotals, addEntry, FOOD_DB, mealLabel, type Meal } from '../lib/nutrition'
 import { readSkinLog, skinStreak, toggleSkin, type SkinEntry, type SkinSlot } from '../lib/skincare'
+import { habitCheer } from '../lib/motivation'
 import {
   affirmationForDay,
   readAffirmLog,
@@ -1339,7 +1340,19 @@ export function AasanPage() {
                             type="button"
                             aria-pressed={done}
                             aria-label={done ? `Mark ${habit.title} as not done` : `Mark ${habit.title} as done`}
-                            onClick={() => toggleHabit.mutate({ id: habit.id, day: habitDate }, { onError: () => toast('Could not update', 'danger') })}
+                            onClick={() =>
+                              toggleHabit.mutate(
+                                { id: habit.id, day: habitDate },
+                                {
+                                  onSuccess: ({ items }) => {
+                                    if (done) return
+                                    const updated = items.find((item) => item.id === habit.id)
+                                    if (updated) toast(habitCheer(habit.title, updated.streak), 'celebrate')
+                                  },
+                                  onError: () => toast('Could not update', 'danger'),
+                                },
+                              )
+                            }
                             className={cx(
                               'grid size-6 shrink-0 place-items-center rounded-full border-2 transition-colors',
                               done

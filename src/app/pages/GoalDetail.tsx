@@ -28,6 +28,7 @@ import {
 import type { DateChangeResult } from '../lib/api'
 import { CATEGORIES, CATEGORY_TONE, PRIORITY_DOT, TRACK_TAG, clockLabel, titleCase } from '../lib/format'
 import { cx } from '../lib/cx'
+import { goalCheer } from '../lib/motivation'
 
 export function GoalDetail() {
   const { id } = useParams()
@@ -246,7 +247,7 @@ export function GoalDetail() {
                   {
                     onSuccess: () => {
                       setProofOpen(false)
-                      toast('Goal marked achieved with proof')
+                      toast(goalCheer(goal.title), 'celebrate')
                     },
                     onError: (error) => toast(error instanceof Error ? error.message : 'Could not update the goal', 'danger'),
                   },

@@ -36,6 +36,7 @@ import {
   type AffirmSlot,
 } from '../lib/affirmations'
 import { readSkinLog, skinStreak, toggleSkin, type SkinSlot } from '../lib/skincare'
+import { habitCheer } from '../lib/motivation'
 
 export function Habits() {
   const { data, isLoading, isError, refetch } = useHabits()
@@ -750,6 +751,7 @@ function PrayerTracker() {
 
 function HabitCard({ habit }: { habit: Habit }) {
   const toggle = useToggleHabit()
+  const toast = useToast()
   const update = useUpdateHabit()
   const remove = useDeleteHabit()
   const goals = useGoals()
@@ -840,7 +842,18 @@ function HabitCard({ habit }: { habit: Habit }) {
                 type="button"
                 aria-label={`${label} ${entry.day}${entry.done ? ', done' : ''}`}
                 aria-pressed={entry.done}
-                onClick={() => toggle.mutate({ id: habit.id, day: entry.day })}
+                onClick={() =>
+                  toggle.mutate(
+                    { id: habit.id, day: entry.day },
+                    {
+                      onSuccess: ({ items }) => {
+                        if (entry.done) return
+                        const updated = items.find((item) => item.id === habit.id)
+                        if (updated) toast(habitCheer(habit.title, updated.streak), 'celebrate')
+                      },
+                    },
+                  )
+                }
                 className={cx(
                   'flex w-8 flex-1 flex-col items-center gap-1 rounded-tile border py-1.5 transition-colors sm:flex-none',
                   entry.done ? 'border-success/40 bg-success text-bg' : 'border-line bg-surface hover:border-line-strong',

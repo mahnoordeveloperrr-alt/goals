@@ -7,6 +7,8 @@ import { PHASE_KEYS, PHASE_META } from '../../shared/phase'
 import type { Goal, PhaseBoard, PhaseItem, PhaseKey } from '../../shared/types'
 import { usePhaseDetail, useToggleHabit, useUpdateMilestone, useUpdateTask } from '../lib/api'
 import { cx } from '../lib/cx'
+import { habitCheer } from '../lib/motivation'
+import { useToast } from './ui'
 import { Badge, Card, Input } from './ui'
 
 const emptyItem = (key: PhaseKey): PhaseItem => ({
@@ -107,6 +109,7 @@ function PhasePanel({ phase }: { phase: PhaseKey }) {
   const updateTask = useUpdateTask()
   const updateMilestone = useUpdateMilestone()
   const toggleHabit = useToggleHabit()
+  const toast = useToast()
   const today = todayKey()
   const todayDay = weekdayOf(today)
 
@@ -206,7 +209,18 @@ function PhasePanel({ phase }: { phase: PhaseKey }) {
                       aria-label={doneToday ? `Mark ${habit.title} not done today` : `Mark ${habit.title} done today`}
                       title={dueToday ? 'Tick today' : 'Not due today'}
                       disabled={!dueToday}
-                      onClick={() => toggleHabit.mutate({ id: habit.id, day: today })}
+                      onClick={() =>
+                        toggleHabit.mutate(
+                          { id: habit.id, day: today },
+                          {
+                            onSuccess: ({ items }) => {
+                              if (doneToday) return
+                              const updated = items.find((item) => item.id === habit.id)
+                              if (updated) toast(habitCheer(habit.title, updated.streak), 'celebrate')
+                            },
+                          },
+                        )
+                      }
                       className={cx(
                         'grid size-5 shrink-0 place-items-center rounded-full border transition-colors',
                         doneToday ? 'border-success bg-success text-bg' : 'border-line-strong text-faint hover:border-fg/40',

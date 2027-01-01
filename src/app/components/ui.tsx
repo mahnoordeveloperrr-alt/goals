@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { ChevronDown, Loader2, RefreshCw, X } from 'lucide-react'
+import { ChevronDown, Loader2, RefreshCw, Sparkles, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { cx } from '../lib/cx'
@@ -379,7 +379,7 @@ export function LoadError({ message, onRetry, className }: { message?: string; o
 }
 
 // Toasts
-type Toast = { id: number; message: string; tone: 'neutral' | 'danger' }
+type Toast = { id: number; message: string; tone: 'neutral' | 'danger' | 'celebrate' }
 const ToastContext = createContext<(message: string, tone?: Toast['tone']) => void>(() => {})
 export const useToast = () => useContext(ToastContext)
 
@@ -388,7 +388,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((message: string, tone: Toast['tone'] = 'neutral') => {
     const id = Date.now() + Math.random()
     setToasts((t) => [...t, { id, message, tone }])
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200)
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'celebrate' ? 6500 : 3200)
   }, [])
   return (
     <ToastContext.Provider value={push}>
@@ -401,9 +401,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               initial={{ opacity: 0, y: 12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              className={cx('pointer-events-auto rounded-control px-4 py-2.5 text-[13.5px] font-medium shadow-pop', t.tone === 'danger' ? 'bg-danger text-bg' : 'bg-fg text-bg')}
+              className={cx(
+                'pointer-events-auto rounded-control shadow-pop',
+                t.tone === 'danger'
+                  ? 'bg-danger px-4 py-2.5 text-[13.5px] font-medium text-bg'
+                  : t.tone === 'celebrate'
+                    ? 'flex max-w-[92vw] items-center gap-2.5 rounded-2xl border-2 border-accent bg-surface px-4 py-3 text-[14px] font-semibold text-fg shadow-[0_10px_30px_rgb(247_37_133/0.25)] sm:max-w-md'
+                    : 'bg-fg px-4 py-2.5 text-[13.5px] font-medium text-bg',
+              )}
             >
-              {t.message}
+              {t.tone === 'celebrate' && <Sparkles className="size-5 shrink-0 text-accent" aria-hidden />}
+              <span>{t.message}</span>
             </motion.div>
           ))}
         </AnimatePresence>
